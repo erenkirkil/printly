@@ -4,13 +4,13 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'printly'
-  s.version          = '0.4.0'
+  s.version          = '0.5.0'
   s.summary          = 'Thermal printer SDK for Flutter.'
   s.description      = <<-DESC
 Thermal printer SDK for Flutter. On iOS this pod provides BLE scanning,
-connection, and ESC/POS printing via CoreBluetooth. Bluetooth Classic is
-Android-only, because iOS requires MFi certification for Classic SPP
-devices; the network (TCP/9100) transport is planned post-v1.
+connection, and ESC/POS printing via CoreBluetooth; Ethernet/Wi-Fi (TCP/9100)
+printing and LAN discovery are provided in pure Dart. Bluetooth Classic is
+Android-only, because iOS requires MFi certification for Classic SPP devices.
                        DESC
   s.homepage         = 'https://github.com/erenkirkil/printly'
   s.license          = { :file => '../LICENSE' }

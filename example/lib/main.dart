@@ -1,3 +1,7 @@
+// Flutter 3.50 deprecates `package:flutter/material.dart` in favour of
+// `package:material_ui/material_ui.dart`, which does not exist on printly's
+// Flutter 3.44.0 SDK floor (exercised by CI).
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'view/home_shell.dart';

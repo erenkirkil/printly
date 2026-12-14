@@ -143,6 +143,9 @@ void main() {
       'unsupported_transport',
       'service_discovery_failed',
       'no_writable_characteristic',
+      'disconnect_in_progress',
+      'stop_scan_failed',
+      'disconnect_failed',
     };
 
     test('every native reason is either a PrintlyErrorCode wireName or a '
@@ -163,10 +166,64 @@ void main() {
     });
 
     test('every Kotlin reason also exists in Swift', () {
-      // Swift is the superset: it additionally defines iOS-only reasons
-      // (peripheral_unknown, classic_requires_mfi) and the native-internal
-      // strings Android currently keeps inline.
       expect(swift.strings['Reasons'], containsAll(kotlin.strings['Reasons']!));
+    });
+
+    test('native sources never emit inline error/reason string literals '
+        'outside WireCodes', () {
+      // Catches channel-crossing strings like `"bluetooth_connect_denied"` or
+      // `"ble_scan_failed"` written inline in Kotlin/Swift handlers instead of
+      // referencing `WireCodes.Reasons.*` (where they would be audited above).
+      // Interpolated diagnostic templates carrying runtime status numbers
+      // (e.g. `"gatt_status_$status"`) are exempt.
+      final List<RegExp> forbiddenPatterns = <RegExp>[
+        RegExp(r'result\.error\(\s*"([^"$]+)"'),
+        RegExp(r'\bs\.error\(\s*"([^"$]+)"'),
+        RegExp(r'FlutterError\(\s*code:\s*"([^"$]+)"'),
+        RegExp(r'STATE_ERROR,\s*"([^"$]+)"'),
+        RegExp(r'stateError,\s*failureReason:\s*"([^"$]+)"'),
+        RegExp(r'\bfailConnect\(\s*"([^"$]+)"\s*\)'),
+        RegExp(r'\bfail\(\s*"([^"$]+)"\s*\)'),
+      ];
+
+      final List<File> nativeSources = <File>[
+        ...Directory('android/src/main/kotlin')
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where(
+              (File f) =>
+                  f.path.endsWith('.kt') && !f.path.endsWith('WireCodes.kt'),
+            ),
+        ...Directory('ios/printly/Sources/printly')
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where(
+              (File f) =>
+                  f.path.endsWith('.swift') &&
+                  !f.path.endsWith('WireCodes.swift'),
+            ),
+      ];
+
+      final List<String> violations = <String>[];
+      for (final File file in nativeSources) {
+        final List<String> lines = file.readAsLinesSync();
+        for (int i = 0; i < lines.length; i++) {
+          for (final RegExp pattern in forbiddenPatterns) {
+            final RegExpMatch? match = pattern.firstMatch(lines[i]);
+            if (match != null) {
+              violations.add('${file.path}:${i + 1} -> "${match.group(1)}"');
+            }
+          }
+        }
+      }
+
+      expect(
+        violations,
+        isEmpty,
+        reason:
+            'Use WireCodes.Reasons constants instead of inline strings:\n'
+            '${violations.join('\n')}',
+      );
     });
   });
 }

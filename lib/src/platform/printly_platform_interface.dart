@@ -57,12 +57,12 @@ abstract class PrintlyPlatform extends PlatformInterface {
     throw UnimplementedError('adapterState has not been implemented.');
   }
 
-  /// Opens the system Bluetooth settings page so the user can toggle the
-  /// adapter on or off.
+  /// Opens the Bluetooth or application settings page.
   ///
   /// On Android this dispatches `Settings.ACTION_BLUETOOTH_SETTINGS`; on
-  /// iOS it opens the `App-Prefs:Bluetooth` URL scheme. Returns `true` if
-  /// the settings page was successfully launched.
+  /// iOS it opens the app's own settings page (`UIApplication.openSettingsURLString`,
+  /// as iOS provides no public deep link to the system Bluetooth pane). Returns
+  /// `true` if the settings page was successfully launched.
   Future<bool> openBluetoothSettings() {
     throw UnimplementedError(
       'openBluetoothSettings() has not been implemented.',

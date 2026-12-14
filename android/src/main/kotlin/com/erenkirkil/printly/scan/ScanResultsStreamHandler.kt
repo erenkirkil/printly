@@ -123,7 +123,11 @@ internal class ScanResultsStreamHandler(
         if (classic != null) return
         val s = sink ?: return
         mainHandler.post {
-            s.error("ble_scan_failed", "BLE scan failed (code $errorCode)", null)
+            s.error(
+                WireCodes.Reasons.START_SCAN_FAILED,
+                "BLE scan failed (code $errorCode)",
+                null,
+            )
         }
     }
 

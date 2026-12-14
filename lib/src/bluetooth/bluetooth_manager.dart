@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:rxdart/rxdart.dart';
+
 import '../platform/printly_platform_interface.dart';
 import 'bluetooth_adapter_state.dart';
 
@@ -8,7 +10,7 @@ import 'bluetooth_adapter_state.dart';
 /// such as `Printly.instance.isBluetoothAvailable` can be served without a
 /// round-trip to the platform channel.
 ///
-/// The cache is only populated while at least one subscriber is attached to
+/// The cache is only populated while at least one subscriber has attached to
 /// [stream]; before that the cached state stays at
 /// [BluetoothAdapterState.unknown].
 class BluetoothManager {
@@ -19,8 +21,14 @@ class BluetoothManager {
 
   final PrintlyPlatform _platform;
 
-  final StreamController<BluetoothAdapterState> _controller =
-      StreamController<BluetoothAdapterState>.broadcast();
+  /// Unseeded on purpose: before the native observer emits its first real
+  /// radio state, early subscribers must not receive a synthetic `unknown`,
+  /// while any late subscriber joining *after* an event has arrived gets the
+  /// latest observed state replayed immediately. `onListen` defers touching
+  /// the native event channel (which triggers the iOS Bluetooth permission
+  /// prompt) until a listener actually subscribes.
+  late final BehaviorSubject<BluetoothAdapterState> _subject =
+      BehaviorSubject<BluetoothAdapterState>(onListen: _ensureStarted);
 
   StreamSubscription<BluetoothAdapterState>? _subscription;
 
@@ -35,12 +43,10 @@ class BluetoothManager {
   /// Broadcast stream of adapter state changes.
   ///
   /// The underlying native observer is started on first subscription and
-  /// stays alive for the lifetime of the application. This matches the
-  /// typical usage pattern where the SDK is consumed as a singleton.
-  Stream<BluetoothAdapterState> get stream {
-    _ensureStarted();
-    return _controller.stream;
-  }
+  /// stays alive for the lifetime of the application. Late subscribers
+  /// receive the most recently observed state immediately once the native
+  /// observer has emitted at least once.
+  Stream<BluetoothAdapterState> get stream => _subject.stream;
 
   /// Convenience flag mirroring
   /// `currentState == BluetoothAdapterState.poweredOn`. Returns `false`
@@ -56,8 +62,10 @@ class BluetoothManager {
       BluetoothAdapterState state,
     ) {
       _currentState = state;
-      _controller.add(state);
-    }, onError: _controller.addError);
+      if (!_subject.isClosed) {
+        _subject.add(state);
+      }
+    }, onError: _subject.addError);
   }
 
   /// Cancels the native subscription. Intended for tests; the SDK does not
@@ -65,6 +73,6 @@ class BluetoothManager {
   Future<void> dispose() async {
     await _subscription?.cancel();
     _subscription = null;
-    await _controller.close();
+    await _subject.close();
   }
 }

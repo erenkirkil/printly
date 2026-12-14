@@ -323,6 +323,19 @@ class ScanController {
         types: round1Types,
         includeUnnamed: includeUnnamed,
       );
+      // Post-start hole (mirrors [_runFallbackRound]): a manual [stopScan] may
+      // have completed while the native startScan call above was in flight.
+      // Arming the timeout timer or leaving the just-started native scan
+      // running would orphan the radio after `isScanning` already reported
+      // `false`.
+      if (_disposed || !isScanning) {
+        try {
+          await _platform.stopScan();
+        } catch (_) {
+          // Best-effort cleanup of the raced native scan.
+        }
+        return;
+      }
       _timeoutTimer?.cancel();
       _timeoutTimer = Timer(timeout, _onScanWindowElapsed);
     } catch (_) {
