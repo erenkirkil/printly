@@ -52,7 +52,10 @@ enum PrintlyErrorCode {
   /// A write failed for a reason not covered by a more specific code.
   writeFailed('write_failed'),
 
-  /// Network (Ethernet/WiFi) transport is not implemented yet.
+  /// Network (Ethernet/Wi-Fi) transport is not supported by the native
+  /// Bluetooth channel (retained in the wire vocabulary for backward
+  /// compatibility; pure-Dart TCP routing handles `ConnectionType.network`
+  /// since 0.5.0).
   networkNotSupported('network_not_supported'),
 
   /// iOS cannot open Bluetooth Classic links to non-MFi devices; use BLE.
@@ -164,9 +167,8 @@ final class PrintlyWriteException extends PrintlyException {
   const PrintlyWriteException(super.code, super.message);
 }
 
-/// The requested operation is not available — either not yet implemented
-/// (network transport, iOS printing before Sprint 6) or impossible on the
-/// platform (Bluetooth Classic on iOS without MFi).
+/// The requested operation is not available on this platform (for example,
+/// Bluetooth Classic on iOS without MFi certification).
 final class PrintlyUnsupportedException extends PrintlyException {
   /// Creates an unsupported-operation failure classified as [code].
   const PrintlyUnsupportedException(super.code, super.message);

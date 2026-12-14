@@ -147,7 +147,8 @@ class PrintlyScanSession {
   ///   when a scan is already running, so no fresh `[]` reset is ever
   ///   emitted for `.skip(1)` to *not* skip — the session would sit
   ///   silently behind the stale replay it *did* skip, and
-  ///   [isScanningStream] would never tell it the scan is actually running.
+  ///   [ScanController.isScanningStream] would never tell it the scan is
+  ///   actually running.
   ///
   /// Arm-after-start closes both. While unarmed, the gate drops every
   /// emission — the pending-stop's stale full-list emission included, since
@@ -189,13 +190,29 @@ class PrintlyScanSession {
       _registry.add(this);
       _running = true;
     }
-    await _controller.startScan(
-      timeout: timeout ?? _resolveDefaultTimeout(),
-      types: types,
-      includeBonded: includeBonded,
-      includeUnnamed: includeUnnamed,
-      strategy: strategy,
-    );
+    try {
+      await _controller.startScan(
+        timeout: timeout ?? _resolveDefaultTimeout(),
+        types: types,
+        includeBonded: includeBonded,
+        includeUnnamed: includeUnnamed,
+        strategy: strategy,
+      );
+    } catch (_) {
+      // If startScan() rejected before this session ever armed (e.g. Bluetooth
+      // off, permission denied, location services disabled), roll back the
+      // subscriptions and ref-count share acquired above so this failed
+      // session cannot block a later live session's auto-stop.
+      if (!_armed) {
+        _running = false;
+        await _devicesSub?.cancel();
+        _devicesSub = null;
+        await _isScanningSub?.cancel();
+        _isScanningSub = null;
+        _registry.remove(this);
+      }
+      rethrow;
+    }
     // stop()/dispose() may have landed while the await above was in flight;
     // arming and pushing a snapshot for a session that already let go would
     // be a spurious emission (C5 re-review residual).
@@ -246,11 +263,16 @@ class PrintlyScanSession {
     await _isScanningSub?.cancel();
     _isScanningSub = null;
     _registry.remove(this);
-    // Reset this session's own list so a stop→start cycle (or a subscriber
-    // that joins after this stop) never sees this run's leftover list —
-    // the same stale-replay hazard [start] guards against, self-inflicted.
+    // Reset this session's own streams so a stop→start cycle (or a subscriber
+    // observing `isScanning`) sees the session return to idle immediately —
+    // `_isScanningSub` was cancelled above, so the controller's own `false`
+    // transition (if any, when this is the last active session) will not
+    // forward here.
     if (!_disposed) {
       _devicesSubject.add(const <PrintlyDevice>[]);
+      if (_isScanningSubject.value) {
+        _isScanningSubject.add(false);
+      }
     }
     if (_registry.isEmpty) {
       await _controller.stopScan();

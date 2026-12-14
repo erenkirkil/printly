@@ -106,4 +106,37 @@ void main() {
     await subA.cancel();
     await subB.cancel();
   });
+
+  test('a late subscriber immediately receives the most recently observed '
+      'state without waiting for another transition', () async {
+    final StreamSubscription<BluetoothAdapterState> first = manager.stream
+        .listen((_) {});
+    platform.controller.add(BluetoothAdapterState.poweredOn);
+    await Future<void>.delayed(Duration.zero);
+
+    final List<BluetoothAdapterState> lateReceived = <BluetoothAdapterState>[];
+    final StreamSubscription<BluetoothAdapterState> second = manager.stream
+        .listen(lateReceived.add);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(lateReceived, <BluetoothAdapterState>[
+      BluetoothAdapterState.poweredOn,
+    ]);
+
+    await first.cancel();
+    await second.cancel();
+  });
+
+  test('reading the stream getter alone does not subscribe to the native '
+      'observer until a listener attaches', () async {
+    expect(platform.controller.hasListener, isFalse);
+
+    final Stream<BluetoothAdapterState> stream = manager.stream;
+    expect(platform.controller.hasListener, isFalse);
+
+    final StreamSubscription<BluetoothAdapterState> sub = stream.listen((_) {});
+    expect(platform.controller.hasListener, isTrue);
+
+    await sub.cancel();
+  });
 }

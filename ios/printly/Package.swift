@@ -15,10 +15,10 @@ let package = Package(
         .library(name: "printly", targets: ["printly"])
     ],
     // No explicit Flutter dependency: the Flutter tooling injects the
-    // framework for SPM builds on every version we support (>=3.35). The
-    // newer `FlutterFramework` path-dependency style from the 3.44 template
-    // does not resolve on 3.35–3.43, where the generated package that the
-    // path points at does not exist yet.
+    // framework for SPM builds on every version we support (>=3.44). Keeping
+    // `dependencies` empty avoids coupling the manifest to a generated
+    // `FlutterFramework` relative path until an explicit path dependency is
+    // evaluated and verified separately.
     dependencies: [],
     targets: [
         .target(

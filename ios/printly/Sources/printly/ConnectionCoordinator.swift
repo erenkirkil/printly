@@ -5,10 +5,10 @@ import CoreBluetooth
 /// format. Post-link work (service discovery, chunked writes) lives in the
 /// per-entry `PeripheralWriteSession`.
 ///
-/// Classic and network transports are rejected on iOS — Classic requires
-/// MFi certification (out of scope for generic thermal printers) and
-/// network is TCP/9100, deferred to post-v1. Both paths emit a structured
-/// error rather than hanging silently.
+/// Classic and network transports are rejected by the iOS native layer —
+/// Classic requires MFi certification (out of scope for generic thermal
+/// printers) and network (TCP/9100) is routed in pure Dart above the platform
+/// interface. Both paths emit a structured error rather than hanging silently.
 final class ConnectionCoordinator {
 
     /// Mirrors Android's `GATT_DISCONNECT_TIMEOUT_MS`: if CoreBluetooth never
@@ -232,6 +232,25 @@ final class ConnectionCoordinator {
             manager.cancelPeripheralConnection(entry.peripheral)
         }
         entries.removeAll()
+    }
+
+    /// Closes every open or pending session and reports each disconnected when
+    /// CoreBluetooth leaves `.poweredOn` (`.poweredOff`, `.resetting`,
+    /// `.unauthorized`). CoreBluetooth silently invalidates active connections
+    /// on radio reset/off without invoking `didDisconnectPeripheral`, which
+    /// would otherwise leave the Dart side wedged in `connected`/`connecting`
+    /// (mirrors Android's `onAdapterOff`). Avoids `cancelPeripheralConnection`
+    /// while the radio is not powered on (which logs a CoreBluetooth API
+    /// misuse warning).
+    func handleAdapterUnavailable() {
+        guard !entries.isEmpty else { return }
+        let snapshot = entries
+        entries.removeAll()
+        for (_, entry) in snapshot {
+            entry.cancelTimers()
+            entry.teardownSession()
+            emit(payload: entry.payload, state: WireCodes.stateDisconnected, failureReason: nil)
+        }
     }
 
     /// Routes a print payload to the device's write session. Mirrors

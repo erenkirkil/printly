@@ -64,18 +64,26 @@ class MethodChannelPrintly extends PrintlyPlatform {
 
   @override
   Future<String?> getPlatformVersion() async {
-    final String? version = await methodChannel.invokeMethod<String>(
-      WireProtocol.mGetPlatformVersion,
-    );
-    return version;
+    try {
+      final String? version = await methodChannel.invokeMethod<String>(
+        WireProtocol.mGetPlatformVersion,
+      );
+      return version;
+    } on PlatformException catch (error) {
+      throw _toPrintlyException(error, _ErrorDomain.scan);
+    }
   }
 
   @override
   Future<int> getAndroidSdkInt() async {
-    final int? sdkInt = await methodChannel.invokeMethod<int>(
-      WireProtocol.mGetAndroidSdkInt,
-    );
-    return sdkInt ?? 0;
+    try {
+      final int? sdkInt = await methodChannel.invokeMethod<int>(
+        WireProtocol.mGetAndroidSdkInt,
+      );
+      return sdkInt ?? 0;
+    } on PlatformException catch (error) {
+      throw _toPrintlyException(error, _ErrorDomain.scan);
+    }
   }
 
   @override
@@ -92,10 +100,14 @@ class MethodChannelPrintly extends PrintlyPlatform {
 
   @override
   Future<bool> openBluetoothSettings() async {
-    final bool? opened = await methodChannel.invokeMethod<bool>(
-      WireProtocol.mOpenBluetoothSettings,
-    );
-    return opened ?? false;
+    try {
+      final bool? opened = await methodChannel.invokeMethod<bool>(
+        WireProtocol.mOpenBluetoothSettings,
+      );
+      return opened ?? false;
+    } on PlatformException catch (error) {
+      throw _toPrintlyException(error, _ErrorDomain.scan);
+    }
   }
 
   @override

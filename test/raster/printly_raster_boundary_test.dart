@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:printly/printly.dart';
 
@@ -9,14 +9,16 @@ import 'package:printly/printly.dart';
 /// a fake-async zone that never pumps it — without `runAsync` the future simply
 /// never resolves and the test times out with no useful message.
 void main() {
+  const Color black = Color(0xFF000000);
+  const Color white = Color(0xFFFFFFFF);
+
   Widget host(GlobalKey key, {required Widget child, bool offstage = false}) {
-    return MaterialApp(
-      home: Scaffold(
-        body: Center(
-          child: Offstage(
-            offstage: offstage,
-            child: RepaintBoundary(key: key, child: child),
-          ),
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(
+        child: Offstage(
+          offstage: offstage,
+          child: RepaintBoundary(key: key, child: child),
         ),
       ),
     );
@@ -32,7 +34,7 @@ void main() {
         child: const SizedBox(
           width: 64,
           height: 32,
-          child: ColoredBox(color: Colors.black),
+          child: ColoredBox(color: black),
         ),
       ),
     );
@@ -63,7 +65,7 @@ void main() {
         child: const SizedBox(
           width: 64,
           height: 16,
-          child: ColoredBox(color: Colors.black),
+          child: ColoredBox(color: black),
         ),
       ),
     );
@@ -86,7 +88,7 @@ void main() {
         child: const SizedBox(
           width: 64,
           height: 16,
-          child: ColoredBox(color: Colors.white),
+          child: ColoredBox(color: white),
         ),
       ),
     );
@@ -102,7 +104,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final GlobalKey key = GlobalKey();
-    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await tester.pumpWidget(const SizedBox());
     expect(() => PrintlyRaster.widgetKey(key, width: 64), throwsArgumentError);
   });
 
@@ -110,9 +112,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final GlobalKey key = GlobalKey();
-    await tester.pumpWidget(
-      MaterialApp(home: SizedBox(key: key, width: 64, height: 16)),
-    );
+    await tester.pumpWidget(SizedBox(key: key, width: 64, height: 16));
     expect(() => PrintlyRaster.widgetKey(key, width: 64), throwsArgumentError);
   });
 
@@ -130,7 +130,7 @@ void main() {
         child: const SizedBox(
           width: 64,
           height: 16,
-          child: ColoredBox(color: Colors.black),
+          child: ColoredBox(color: black),
         ),
       ),
     );

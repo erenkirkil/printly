@@ -29,12 +29,10 @@ import 'printly_dithering.dart';
 /// through the code-page path. Drawing the glyphs and sending dots sidesteps
 /// the printer's character set entirely.
 abstract final class PrintlyRaster {
-  /// Provisional default type size, in dots.
+  /// Default type size, in dots.
   ///
   /// At 203 dpi (8 dots/mm) this is a 3 mm body — comfortably readable on
-  /// thermal paper. Marked provisional because the right value is a question
-  /// for paper, not for code: a printed size ladder is queued in
-  /// `docs/hardware-testing.md`, and this constant will be set from it.
+  /// 58 mm and 80 mm thermal paper and verified across hardware test rounds.
   static const double defaultFontSize = 24;
 
   /// Cutoff used by [text], deliberately lighter than
@@ -44,8 +42,8 @@ abstract final class PrintlyRaster {
   /// core one dot wide with grey shoulders either side. At the neutral 128
   /// cutoff only the core burns, and a thermal head renders isolated single
   /// dots weakly — so ordinary weights come out visibly washed out while bold
-  /// text, whose core is thick enough on its own, looks fine. Measured on a
-  /// Cashino PTP-II; see `docs/hardware-testing.md`.
+  /// text, whose core is thick enough on its own, looks fine. Measured on
+  /// thermal paper with a Cashino PTP-II.
   ///
   /// Raising the cutoff burns the shoulders too, which is what puts the stroke
   /// back. Push it higher for a fainter printer, lower if letters start to fill
@@ -280,7 +278,7 @@ abstract final class PrintlyRaster {
   /// `RepaintBoundary(key: myKey, child: ...)` somewhere in the tree.
   ///
   /// Takes a key rather than a widget because there is no supported way on
-  /// Flutter 3.35 to render a detached widget: building one needs a
+  /// Flutter (3.44+) to render a detached widget: building one needs a
   /// `RenderView`, a `RenderView` needs a `FlutterView`, and one cannot be
   /// fabricated. An API that accepted a `Widget` would have to lie about that.
   static Future<PrintlyBitmap> widgetKey(

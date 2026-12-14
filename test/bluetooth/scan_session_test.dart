@@ -15,6 +15,7 @@ class _FakePlatform extends PrintlyPlatform with MockPlatformInterfaceMixin {
 
   int startScanCalls = 0;
   int stopScanCalls = 0;
+  Object? startError;
 
   @override
   Stream<PrintlyDevice> get scanResults => _resultsController.stream;
@@ -25,6 +26,7 @@ class _FakePlatform extends PrintlyPlatform with MockPlatformInterfaceMixin {
     bool includeUnnamed = false,
   }) async {
     startScanCalls++;
+    if (startError != null) throw startError!;
   }
 
   @override
@@ -252,6 +254,88 @@ void main() {
 
       await sessionA.dispose();
       await sessionB.dispose();
+    });
+
+    test('stop() flips this session isScanning stream back to false', () async {
+      final PrintlyScanSession session = newSession();
+      final List<bool> scanningEmissions = <bool>[];
+      final StreamSubscription<bool> sub = session.isScanning.listen(
+        scanningEmissions.add,
+      );
+      addTearDown(sub.cancel);
+
+      await session.start();
+      await pumpEventQueue();
+      expect(scanningEmissions, <bool>[false, true]);
+
+      await session.stop();
+      await pumpEventQueue();
+      expect(scanningEmissions, <bool>[false, true, false]);
+
+      await session.dispose();
+    });
+
+    test('stop() on one of two active sessions flips only that session '
+        'isScanning to false while the survivor keeps scanning', () async {
+      final PrintlyScanSession sessionA = newSession();
+      final PrintlyScanSession sessionB = newSession();
+      final List<bool> aStates = <bool>[];
+      final List<bool> bStates = <bool>[];
+      final StreamSubscription<bool> subA = sessionA.isScanning.listen(
+        aStates.add,
+      );
+      final StreamSubscription<bool> subB = sessionB.isScanning.listen(
+        bStates.add,
+      );
+      addTearDown(subA.cancel);
+      addTearDown(subB.cancel);
+
+      await sessionA.start();
+      await sessionB.start();
+      await pumpEventQueue();
+      expect(aStates, <bool>[false, true]);
+      expect(bStates, <bool>[false, true]);
+
+      await sessionA.stop();
+      await pumpEventQueue();
+      expect(aStates, <bool>[false, true, false]);
+      expect(bStates, <bool>[false, true]);
+      expect(controller.isScanning, isTrue);
+
+      await sessionB.stop();
+      await pumpEventQueue();
+      expect(bStates, <bool>[false, true, false]);
+      expect(controller.isScanning, isFalse);
+
+      await sessionA.dispose();
+      await sessionB.dispose();
+    });
+
+    test('a failed start() releases its registry share so another session '
+        'stop() still stops the native scan', () async {
+      final PrintlyScanSession failedSession = newSession();
+      platform.startError = const PrintlyScanException(
+        PrintlyErrorCode.bluetoothNotPoweredOn,
+        'bluetooth_not_powered_on',
+      );
+      await expectLater(
+        failedSession.start(),
+        throwsA(isA<PrintlyScanException>()),
+      );
+
+      // Radio comes back; a second session scans and stops without the failed
+      // session ever calling stop() or dispose() first.
+      platform.startError = null;
+      final PrintlyScanSession liveSession = newSession();
+      await liveSession.start();
+      expect(controller.isScanning, isTrue);
+
+      await liveSession.stop();
+      expect(platform.stopScanCalls, 1);
+      expect(controller.isScanning, isFalse);
+
+      await failedSession.dispose();
+      await liveSession.dispose();
     });
   });
 

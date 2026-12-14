@@ -449,6 +449,23 @@ void main() {
         ),
       );
     });
+
+    test('getPlatformVersion, getAndroidSdkInt, and openBluetoothSettings '
+        'never leak a raw PlatformException', () async {
+      throwOnInvoke('channel_error', 'permission_denied');
+      await expectLater(
+        platform.getPlatformVersion(),
+        throwsA(isA<PrintlyPermissionException>()),
+      );
+      await expectLater(
+        platform.getAndroidSdkInt(),
+        throwsA(isA<PrintlyPermissionException>()),
+      );
+      await expectLater(
+        platform.openBluetoothSettings(),
+        throwsA(isA<PrintlyPermissionException>()),
+      );
+    });
   });
 
   test('connectionEvents decode raw map payloads', () async {
