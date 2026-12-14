@@ -10,9 +10,9 @@ import 'escpos_frozen_golden_test.dart';
 
 void main() {
   group('EscPosEncoder unit commands (Epson ESC/POS spec)', () {
-    test('reset emits ESC @ (0x1B 0x40)', () {
+    test('reset emits ESC @ + FS . (0x1B 0x40 0x1C 0x2E)', () {
       final EscPosEncoder encoder = EscPosEncoder();
-      expect(encoder.reset(), const <int>[0x1B, 0x40]);
+      expect(encoder.reset(), const <int>[0x1B, 0x40, 0x1C, 0x2E]);
     });
 
     test('feed emits ESC d n for valid range 1..255', () {
@@ -100,16 +100,19 @@ void main() {
       ]);
     });
 
-    test('text frames payload with ESC \$ 0 0, setStyles, and trailing LF', () {
-      final EscPosEncoder encoder = EscPosEncoder();
-      final List<int> out = encoder.text(Uint8List.fromList(<int>[0x41, 0x42]));
-      expect(out, const <int>[
-        0x1B, 0x24, 0x00, 0x00, // ESC $ 0 0
-        0x1C, 0x2E, // FS . (no style diff on default left/normal/1x1)
-        0x41, 0x42, // "AB"
-        0x0A, // LF
-      ]);
-    });
+    test(
+      'text frames payload with setStyles and trailing LF (no ESC \$ 0 0)',
+      () {
+        final EscPosEncoder encoder = EscPosEncoder();
+        final List<int> out = encoder.text(
+          Uint8List.fromList(<int>[0x41, 0x42]),
+        );
+        expect(out, const <int>[
+          0x41, 0x42, // "AB" (zero style/codePage diff bytes on default state)
+          0x0A, // LF
+        ]);
+      },
+    );
 
     test('qr emits setStyles followed by GS ( k functions 167/169/180/181', () {
       final EscPosEncoder encoder = EscPosEncoder();
@@ -120,7 +123,7 @@ void main() {
         align: PrintlyTextAlign.center,
       );
       expect(out, const <int>[
-        0x1B, 0x61, 0x31, 0x1C, 0x2E, // center + FS .
+        0x1B, 0x61, 0x31, // center (no per-call FS .)
         0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x06, // fn 167: size 6
         0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x33, // fn 169: H (51)
         0x1D, 0x28, 0x6B, 0x05, 0x00, 0x31, 0x50, 0x30, 0x4F, 0x4B, // fn 180
@@ -172,7 +175,7 @@ void main() {
   group('EscPosEncoder style cache invariants', () {
     test('initial left/normal/1x1 state emits zero style diff bytes', () {
       final EscPosEncoder encoder = EscPosEncoder();
-      expect(encoder.setStyles(), const <int>[0x1C, 0x2E]);
+      expect(encoder.setStyles(), isEmpty);
     });
 
     test('emits styles in fixed order: align → bold → underline → size', () {
@@ -188,7 +191,6 @@ void main() {
           0x1B, 0x45, 0x01, // ESC E 1 (bold on)
           0x1B, 0x2D, 0x01, // ESC - 1 (underline on)
           0x1D, 0x21, 0x11, // GS ! 0x11 (2x width, 2x height)
-          0x1C, 0x2E, // FS .
         ],
       );
     });
@@ -206,7 +208,7 @@ void main() {
           style: PrintlyTextStyle.bold,
           size: PrintlyTextSize.doubleWidth,
         ),
-        const <int>[0x1C, 0x2E],
+        isEmpty,
       );
     });
 
@@ -216,14 +218,14 @@ void main() {
         align: PrintlyTextAlign.center,
         style: PrintlyTextStyle.bold,
       );
-      expect(encoder.reset(), const <int>[0x1B, 0x40]);
+      expect(encoder.reset(), const <int>[0x1B, 0x40, 0x1C, 0x2E]);
       // After reset, center + bold must be emitted again.
       expect(
         encoder.setStyles(
           align: PrintlyTextAlign.center,
           style: PrintlyTextStyle.bold,
         ),
-        const <int>[0x1B, 0x61, 0x31, 0x1B, 0x45, 0x01, 0x1C, 0x2E],
+        const <int>[0x1B, 0x61, 0x31, 0x1B, 0x45, 0x01],
       );
     });
 
@@ -239,8 +241,74 @@ void main() {
         0x1B, 0x45, 0x00, // bold off
         0x1B, 0x2D, 0x00, // underline off
         0x1D, 0x21, 0x00, // size 1x1
-        0x1C, 0x2E,
       ]);
+    });
+  });
+
+  group('EscPosEncoder codePage (ESC t) cache invariants', () {
+    test(
+      'first non-null codePage emits ESC t even for page 0, then caches',
+      () {
+        final EscPosEncoder encoder = EscPosEncoder();
+        final Uint8List a = Uint8List.fromList(<int>[0x41]);
+
+        expect(encoder.text(a, codePage: 0), const <int>[
+          0x1B,
+          0x74,
+          0x00,
+          0x41,
+          0x0A,
+        ]);
+        expect(encoder.text(a, codePage: 0), const <int>[0x41, 0x0A]);
+        expect(encoder.text(a, codePage: 13), const <int>[
+          0x1B,
+          0x74,
+          0x0D,
+          0x41,
+          0x0A,
+        ]);
+        expect(encoder.text(a, codePage: 13), const <int>[0x41, 0x0A]);
+      },
+    );
+
+    test('null codePage emits no ESC t and leaves cached codePage intact', () {
+      final EscPosEncoder encoder = EscPosEncoder();
+      final Uint8List a = Uint8List.fromList(<int>[0x41]);
+
+      encoder.text(a, codePage: 13);
+      expect(encoder.text(a), const <int>[0x41, 0x0A]);
+      // Still 13 after a null-codePage (UTF-8) line.
+      expect(encoder.text(a, codePage: 13), const <int>[0x41, 0x0A]);
+      expect(encoder.text(a, codePage: 48), const <int>[
+        0x1B,
+        0x74,
+        0x30,
+        0x41,
+        0x0A,
+      ]);
+    });
+
+    test('reset() clears cached codePage so the next line re-emits ESC t', () {
+      final EscPosEncoder encoder = EscPosEncoder();
+      final Uint8List a = Uint8List.fromList(<int>[0x41]);
+
+      encoder.text(a, codePage: 13);
+      expect(encoder.reset(), const <int>[0x1B, 0x40, 0x1C, 0x2E]);
+      expect(encoder.text(a, codePage: 13), const <int>[
+        0x1B,
+        0x74,
+        0x0D,
+        0x41,
+        0x0A,
+      ]);
+    });
+
+    test('rejects out-of-range codePage (< 0 or > 255) with RangeError', () {
+      final EscPosEncoder encoder = EscPosEncoder();
+      final Uint8List a = Uint8List.fromList(<int>[0x41]);
+
+      expect(() => encoder.text(a, codePage: -1), throwsRangeError);
+      expect(() => encoder.text(a, codePage: 256), throwsRangeError);
     });
   });
 
@@ -428,16 +496,13 @@ void main() {
         PrintlyTextSize size = PrintlyTextSize.normal,
         PrintlyCharset charset = PrintlyCharset.latin,
       }) {
-        final int? escT = charset.escTCode;
-        return <int>[
-          if (escT != null) ...<int>[0x1B, 0x74, escT],
-          ...encoder.text(
-            TurkishCodePage.encode(content, charset: charset),
-            align: align,
-            style: style,
-            size: size,
-          ),
-        ];
+        return encoder.text(
+          TurkishCodePage.encode(content, charset: charset),
+          align: align,
+          style: style,
+          size: size,
+          codePage: charset.escTCode,
+        );
       }
 
       List<int> emitQr(

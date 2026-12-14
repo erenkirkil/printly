@@ -208,7 +208,7 @@ class RasterViewModel extends ChangeNotifier {
     _busy = true;
     notifyListeners();
     try {
-      final PrintJob job = await Printly.instance.newJob(
+      final PrintJob job = Printly.instance.newJob(
         config: PrintConfig(
           paperWidth: _settings.paperWidth,
           feedLines: _feedLines,
@@ -242,7 +242,7 @@ class RasterViewModel extends ChangeNotifier {
     _busy = true;
     notifyListeners();
     try {
-      final PrintJob job = await Printly.instance.newJob(
+      final PrintJob job = Printly.instance.newJob(
         config: PrintConfig(
           paperWidth: _settings.paperWidth,
           feedLines: _feedLines,

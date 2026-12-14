@@ -112,9 +112,7 @@ class PrintViewModel extends ChangeNotifier {
     _busy = true;
     notifyListeners();
     try {
-      final PrintJob job = await Printly.instance.newJob(
-        config: template.config,
-      );
+      final PrintJob job = Printly.instance.newJob(config: template.config);
       template.build(job);
       final int bytes = job.build().length;
 

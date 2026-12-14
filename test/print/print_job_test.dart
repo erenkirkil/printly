@@ -1,5 +1,4 @@
 import 'dart:convert' show latin1;
-import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:printly/printly.dart';
 
@@ -40,23 +39,8 @@ int _indexOf(List<int> haystack, List<int> needle) {
 }
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
-  late CapabilityProfile profile;
-
-  setUpAll(() async {
-    profile = await CapabilityProfile.load();
-  });
-
-  PrintJob job({PrintConfig config = const PrintConfig()}) {
-    final PaperSize paper = config.paperWidth == PrintlyPaperWidth.mm80
-        ? PaperSize.mm80
-        : PaperSize.mm58;
-    return PrintJob.fromGenerator(
-      generator: Generator(paper, profile),
-      config: config,
-    );
-  }
+  PrintJob job({PrintConfig config = const PrintConfig()}) =>
+      PrintJob.create(config: config);
 
   group('PrintJob.text', () {
     test('selects CP857 then emits the verified Turkish byte', () {
@@ -143,21 +127,18 @@ void main() {
   });
 
   group('PrintJob.create', () {
-    test(
-      'a supplied config paperWidth wins over the paperWidth argument',
-      () async {
-        final PrintJob created = await PrintJob.create(
-          paperWidth: PrintlyPaperWidth.mm80,
-          config: const PrintConfig(),
-        );
-        // Documented precedence: config.paperWidth (mm58 default) wins.
-        expect(created.paperWidth, PrintlyPaperWidth.mm58);
-      },
-    );
+    test('a supplied config paperWidth wins over the paperWidth argument', () {
+      final PrintJob created = PrintJob.create(
+        paperWidth: PrintlyPaperWidth.mm80,
+        config: const PrintConfig(),
+      );
+      // Documented precedence: config.paperWidth (mm58 default) wins.
+      expect(created.paperWidth, PrintlyPaperWidth.mm58);
+    });
 
-    test('repeated create() calls produce independent jobs', () async {
-      final PrintJob first = await PrintJob.create();
-      final PrintJob second = await PrintJob.create(
+    test('repeated create() calls produce independent jobs', () {
+      final PrintJob first = PrintJob.create();
+      final PrintJob second = PrintJob.create(
         paperWidth: PrintlyPaperWidth.mm80,
       );
       expect(first.paperWidth, PrintlyPaperWidth.mm58);
@@ -502,6 +483,74 @@ void main() {
           _contains(bytes, <int>[0x7B, 0x41, 0x41, 0x42, 0x1D, 0x31, 0x32]),
           isTrue,
         );
+      },
+    );
+  });
+
+  group('PrintJob v1.0 canonical ESC/POS deviations', () {
+    test(
+      'emits FS . once in the job header and zero ESC \$ 0 0 across lines',
+      () {
+        final List<int> bytes =
+            (job()
+                  ..text('Line 1')
+                  ..text('Line 2', align: PrintlyTextAlign.center)
+                  ..barcode('AB12', type: PrintlyBarcodeType.code128)
+                  ..qr('https://example.com'))
+                .build();
+
+        expect(bytes.sublist(0, 4), const <int>[0x1B, 0x40, 0x1C, 0x2E]);
+        expect(_count(bytes, const <int>[0x1C, 0x2E]), 1);
+        expect(_count(bytes, const <int>[0x1B, 0x24, 0x00, 0x00]), 0);
+      },
+    );
+
+    test('consecutive lines with the same charset emit ESC t only once', () {
+      final List<int> bytes =
+          (job(config: const PrintConfig(charset: PrintlyCharset.turkish))
+                ..text('Birinci satır')
+                ..text('İkinci satır')
+                ..text('Üçüncü satır'))
+              .build();
+
+      expect(_count(bytes, const <int>[0x1B, 0x74, 0x0D]), 1);
+      expect(_count(bytes, const <int>[0x1B, 0x74]), 1);
+    });
+
+    test('Turkish receipt with divider transitions ESC t 13 -> 0 -> 13', () {
+      final List<int> bytes =
+          (job(config: const PrintConfig(charset: PrintlyCharset.turkish))
+                ..text('MAĞAZA')
+                ..divider()
+                ..text('Teşekkürler')
+                ..text('Tekrar bekleriz'))
+              .build();
+
+      final int firstTr = _indexOf(bytes, const <int>[0x1B, 0x74, 0x0D]);
+      final int latinAt = _indexOf(bytes, const <int>[0x1B, 0x74, 0x00]);
+      expect(firstTr, greaterThanOrEqualTo(0));
+      expect(latinAt, greaterThan(firstTr));
+      // Total ESC t commands: 13 (MAĞAZA), 0 (divider), 13 (Teşekkürler);
+      // the fourth line shares CP857 and must emit zero extra ESC t bytes.
+      expect(_count(bytes, const <int>[0x1B, 0x74, 0x0D]), 2);
+      expect(_count(bytes, const <int>[0x1B, 0x74, 0x00]), 1);
+      expect(_count(bytes, const <int>[0x1B, 0x74]), 3);
+    });
+
+    test(
+      'utf8 line emits no ESC t and preserves cached code page for next line',
+      () {
+        final List<int> bytes =
+            (job(config: const PrintConfig(charset: PrintlyCharset.turkish))
+                  ..text('Başlık')
+                  ..text('UTF-8 satır', charset: PrintlyCharset.utf8)
+                  ..text('Alt satır'))
+                .build();
+
+        // CP857 selected once before line 1; line 2 (utf8) touches neither the
+        // wire nor the cache; line 3 sees CP857 still active and skips ESC t.
+        expect(_count(bytes, const <int>[0x1B, 0x74, 0x0D]), 1);
+        expect(_count(bytes, const <int>[0x1B, 0x74]), 1);
       },
     );
   });

@@ -35,9 +35,11 @@ same states, same codes on Android and iOS — as a feature.
   cross-platform `PrintlyErrorCode` vocabulary — no string parsing
 - Built-in permission flow (Android 12+ runtime permissions, iOS) plus
   `requestEnableBluetooth()` to prompt the user to turn the radio on
-- Fluent ESC/POS `PrintJob` builder: text, feed, cut, divider, 7 barcode
-  symbologies, QR with smart module sizing, and an opt-in `unmappable`
-  policy for sanitizing payloads a QR/barcode symbology can't encode
+- Fluent, pure-Dart ESC/POS `PrintJob` builder (synchronous `newJob()`, no
+  bundled capability-profile JSON): text, feed, cut, divider, 7 barcode
+  symbologies, QR with smart module sizing (up to 2,953 bytes), and an opt-in
+  `unmappable` policy for sanitizing payloads a QR/barcode symbology can't
+  encode
 - Turkish character support (CP857 primary, Windows-1254/ISO-8859-9
   fallbacks) with byte tables verified against the Unicode mappings, plus a
   standalone `TurkishCodePage.toLatin1()` sanitizer
@@ -45,8 +47,6 @@ same states, same codes on Android and iOS — as a feature.
   print them, so Turkish works even on printers that ignore code pages
 - Screen-scoped `newScanSession()` handles and a `classicFirst` scan
   strategy alongside the process-lifetime `devicesStream`
-- Last-device persistence and opt-in auto-reconnect *(deprecated in 0.3.0;
-  removed in 1.0.0)*
 
 ## Turkish on any printer
 
@@ -60,7 +60,7 @@ page from 0 to 50 was swept, none took effect.)
 So printly can draw the glyphs instead and send the dots:
 
 ```dart
-final job = await printly.newJob(
+final job = printly.newJob(
   config: const PrintConfig(paperWidth: PrintlyPaperWidth.mm58),
 );
 await job.textRaster('PRINTLY MAĞAZA', align: PrintlyTextAlign.center, bold: true);
@@ -127,7 +127,7 @@ printly.devicesStream.listen((devices) => /* show list */ ...);
 await printly.connect(device);
 
 // 3. Build and print a receipt
-final job = await printly.newJob(paperWidth: PrintlyPaperWidth.mm58);
+final job = printly.newJob(paperWidth: PrintlyPaperWidth.mm58);
 job
   ..text('MAĞAZA', align: PrintlyTextAlign.center,
       style: PrintlyTextStyle.bold, charset: PrintlyCharset.turkish)
@@ -308,8 +308,9 @@ await printly.connect(printer);
 
 This skips the scan entirely: no location-service gate, no 10-second wait,
 no list to pick from. It also composes into a "remember my printer" flow —
-persist `address` and the transport with whatever storage your app already
-uses, rebuild the device on startup, connect.
+persist `jsonEncode(device.toJson())` with whatever storage your app already
+uses, rebuild it on startup via `PrintlyDevice.fromJson(jsonDecode(raw))`, and
+connect.
 
 **iOS caveat:** on iOS the `address` is not a MAC — CoreBluetooth hides MAC
 addresses and identifies peripherals by a per-phone UUID that can only be
@@ -326,7 +327,7 @@ Bluetooth one:
 ```dart
 final printer = PrintlyDevice.network(host: '192.168.0.5', port: 9100);
 await printly.connect(printer);
-final job = await printly.newJob(paperWidth: PrintlyPaperWidth.mm58);
+final job = printly.newJob(paperWidth: PrintlyPaperWidth.mm58);
 job.text('Merhaba');
 await printly.print(printer, job);
 await printly.disconnect(device: printer);
@@ -464,6 +465,60 @@ only — so forgetting it works while you develop and fails in release. See
    they appear as Classic on Android and expose a BLE mode that iOS can see.
 
 ## Migrating between versions
+
+### 0.5.0 → 1.0.0
+
+- **`newJob()` and `PrintJob.create()` are now synchronous.** Both return
+  `PrintJob` directly instead of `Future<PrintJob>` — ESC/POS framing now runs
+  through printly's pure-Dart encoder with no runtime asset read. Drop `await`
+  (or `.then(...)`) at every call site:
+
+  ```dart
+  // Before (0.5.0):
+  final job = await printly.newJob(paperWidth: PrintlyPaperWidth.mm58);
+
+  // Now (1.0.0):
+  final job = printly.newJob(paperWidth: PrintlyPaperWidth.mm58);
+  ```
+
+- **Removed the deprecated last-device persistence and auto-reconnect APIs**
+  (`loadLastConnectedDevice()`, `lastConnectedDevice`,
+  `forgetLastConnectedDevice()`, `reconnectLastDevice()`,
+  `enableAutoReconnect()`, `isAutoReconnectEnabled`) together with the
+  `shared_preferences` dependency. Persist the printer in your own storage
+  using `PrintlyDevice.toJson()` / `PrintlyDevice.fromJson()`:
+
+  ```dart
+  // Save after a successful connect:
+  await storage.write('last_printer', jsonEncode(device.toJson()));
+
+  // Restore and reconnect on startup:
+  final raw = await storage.read('last_printer');
+  final saved = raw == null
+      ? null
+      : PrintlyDevice.fromJson((jsonDecode(raw) as Map).cast<String, Object?>());
+  if (saved != null) {
+    await printly.connect(saved);
+  }
+  ```
+
+  To retry automatically when Bluetooth turns back on, subscribe to
+  `printly.adapterState` and call `printly.connect(saved)` on
+  `BluetoothAdapterState.poweredOn`.
+
+- **Removed `esc_pos_utils_plus` and `shared_preferences` dependencies** (22
+  direct and transitive packages dropped, including `image`, `archive`, `html`,
+  `xml`, and `posix`). If your app imported any of those packages transitively
+  without listing them in its own `pubspec.yaml`, declare them explicitly.
+
+- **Canonical ESC/POS wire-stream cleanup:**
+  - `FS .` (`0x1C 0x2E`, cancel Kanji mode) is emitted once per job in the
+    `ESC @` header (`0x1B 0x40 0x1C 0x2E`) instead of on every style update.
+  - `ESC $ 0 0` (`0x1B 0x24 0x00 0x00`) is no longer emitted before each
+    `text()` line. If you write inline printable bytes via `job.raw(...)`,
+    terminate the line with `LF` (`0x0A`) before calling `job.text(...)`.
+  - `ESC t n` (`0x1B 0x74 n`) is now cached per job and emitted only when the
+    active code page changes.
 
 ### 0.2.x → 0.3.0
 

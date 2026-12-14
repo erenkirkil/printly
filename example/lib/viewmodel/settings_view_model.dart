@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:printly/printly.dart';
 
 /// Cross-tab settings: the selected paper width (every print job reads it) and
@@ -31,7 +30,7 @@ class SettingsViewModel extends ChangeNotifier {
       version =
           await Printly.instance.getPlatformVersion() ??
           'Unknown platform version';
-    } on PlatformException {
+    } on PrintlyException {
       version = 'Failed to get platform version.';
     }
     _platformVersion = version;

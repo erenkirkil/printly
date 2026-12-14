@@ -1,8 +1,6 @@
 import 'dart:convert' show latin1;
 import 'dart:typed_data';
 
-import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart' show Generator;
-import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/widgets.dart' show GlobalKey;
 
 import '../raster/printly_bitmap.dart';
@@ -32,7 +30,7 @@ import 'turkish_code_page.dart';
 /// `..`:
 ///
 /// ```dart
-/// final job = await Printly.instance.newJob(paperWidth: PrintlyPaperWidth.mm58);
+/// final job = Printly.instance.newJob(paperWidth: PrintlyPaperWidth.mm58);
 /// job
 ///   ..text('MAĞAZA', align: PrintlyTextAlign.center, style: PrintlyTextStyle.bold,
 ///           charset: PrintlyCharset.turkish)
@@ -52,21 +50,12 @@ class PrintJob {
     _bytes.addAll(_encoder.reset());
   }
 
-  /// Test-only seam retained for source compatibility until Phase 3 removes
-  /// `esc_pos_utils_plus` and makes [create] synchronous. The [generator]
-  /// argument is ignored — emission now runs through `EscPosEncoder`.
-  @visibleForTesting
-  factory PrintJob.fromGenerator({
-    required Generator generator,
-    PrintConfig config = const PrintConfig(),
-  }) => PrintJob._(EscPosEncoder(), config);
-
   /// Creates a job for the given paper width. When [config] is supplied its
   /// [PrintConfig.paperWidth] takes precedence over the [paperWidth] argument.
-  static Future<PrintJob> create({
+  static PrintJob create({
     PrintlyPaperWidth paperWidth = PrintlyPaperWidth.mm58,
     PrintConfig? config,
-  }) async {
+  }) {
     final PrintConfig cfg = config ?? PrintConfig(paperWidth: paperWidth);
     return PrintJob._(EscPosEncoder(), cfg);
   }
@@ -120,9 +109,10 @@ class PrintJob {
   /// Appends a line of [content].
   ///
   /// [charset] overrides [PrintConfig.charset] for this line only. When the
-  /// charset declares an `ESC t` page it is selected immediately before the
-  /// text, so each line is self-contained and the printer never carries a
-  /// stale code page between lines.
+  /// charset declares an `ESC t` page and differs from the encoder's currently
+  /// active page, `ESC t` is emitted before the line and cached so consecutive
+  /// lines sharing a charset do not repeat the selector while mixed-charset
+  /// lines (such as [divider]) transition back and forth automatically.
   PrintJob text(
     String content, {
     PrintlyTextAlign align = PrintlyTextAlign.left,
@@ -131,13 +121,15 @@ class PrintJob {
     PrintlyCharset? charset,
   }) {
     final PrintlyCharset cs = charset ?? _config.charset;
-    final int? escT = cs.escTCode;
-    if (escT != null) {
-      _bytes.addAll(<int>[0x1B, 0x74, escT]);
-    }
     final Uint8List encoded = TurkishCodePage.encode(content, charset: cs);
     _bytes.addAll(
-      _encoder.text(encoded, align: align, style: style, size: size),
+      _encoder.text(
+        encoded,
+        align: align,
+        style: style,
+        size: size,
+        codePage: cs.escTCode,
+      ),
     );
     return this;
   }
@@ -171,10 +163,16 @@ class PrintJob {
   /// Appends raw, pre-built ESC/POS [bytes] verbatim — an escape hatch for
   /// commands printly does not model.
   ///
-  /// **Warning:** raw bytes that change styles, alignment or the code page
-  /// (e.g. `ESC E`, `ESC a`, `GS !`, `ESC t`) are not tracked by the
-  /// generator's style cache, so subsequent [text] calls may not emit the
-  /// commands needed to reset them and can print with the leaked state.
+  /// **Warning:**
+  /// - Raw bytes that change styles, alignment, the code page, or Kanji mode
+  ///   (e.g. `ESC E`, `ESC a`, `GS !`, `ESC t`, `FS &`) are not tracked by the
+  ///   encoder's state cache, so subsequent [text] calls will not emit the
+  ///   commands needed to reset them and can print with the leaked state.
+  /// - [text] does not emit `ESC $ 0 0` before each line and assumes the print
+  ///   head starts at column 0. If [bytes] contain inline printable characters,
+  ///   terminate the line with `LF` (`0x0A`) before calling [text], otherwise
+  ///   the next line will continue mid-row and `ESC a` alignment commands may
+  ///   be ignored by the printer firmware.
   PrintJob raw(List<int> bytes) {
     _bytes.addAll(bytes);
     return this;

@@ -16,24 +16,32 @@ import 'printly_text_style.dart';
 /// `capabilities.json` asset and its eight transitive dependencies (`image`,
 /// `archive`, `html`, `csslib`, `petitparser`, `xml`, `posix`).
 ///
-/// ### Style cache invariants
-/// The printer maintains modal state across commands for alignment (`ESC a`),
-/// bold (`ESC E`), underline (`ESC -`), and character magnification (`GS !`).
-/// To avoid redundant wire bytes on consecutive lines while guaranteeing that
-/// styles never leak across commands:
+/// ### Style and code-page cache invariants
+/// The printer maintains modal state across commands for character code table
+/// (`ESC t`), alignment (`ESC a`), bold (`ESC E`), underline (`ESC -`), and
+/// character magnification (`GS !`). To avoid redundant wire bytes on
+/// consecutive lines while guaranteeing that state never leaks across commands:
 /// 1. **Power-on defaults:** a fresh encoder (or one after [reset]) assumes
 ///    `align = left`, `bold = false`, `underline = false`, `height = 1`,
-///    `width = 1`. Consequently, the first left-aligned normal-styled text
-///    line emits **zero** style-diff bytes (`ESC a`/`ESC E`/`ESC -`/`GS !`).
-/// 2. **Fixed emission order:** whenever a style differs from the cached state,
-///    commands are emitted in the order: alignment (`ESC a`) → bold (`ESC E`) →
-///    underline (`ESC -`) → magnification (`GS !`) → Kanji-off (`FS .`).
-/// 3. **Non-text commands pass through [setStyles]:** [barcode], [qr], and
+///    `width = 1`, and `codePage = null` (unknown firmware power-on page, so
+///    the first [text] call with a non-null `codePage` always emits `ESC t`).
+///    Consequently, the first left-aligned normal-styled text line emits
+///    **zero** style-diff bytes (`ESC a`/`ESC E`/`ESC -`/`GS !`).
+/// 2. **Job-level Kanji cancel:** [reset] emits `ESC @` followed by `FS .`
+///    (`0x1B 0x40 0x1C 0x2E`) once per job so Chinese GBK-capable firmware
+///    treats consecutive high-byte Turkish glyphs as single-byte code-page
+///    characters without paying 2 bytes on every [setStyles] call.
+/// 3. **Fixed emission order:** [text] emits `ESC t n` (when `codePage` is
+///    non-null and differs from the cached page) followed by any changed style
+///    commands in the order: alignment (`ESC a`) → bold (`ESC E`) → underline
+///    (`ESC -`) → magnification (`GS !`).
+/// 4. **Non-text commands pass through [setStyles]:** [barcode], [qr], and
 ///    raster bitmaps call `setStyles(align: align)` with default emphasis and
 ///    size, which resets bold/underline/size in the cache and updates the
 ///    cached alignment so subsequent [text] calls restore left alignment if
-///    needed. Writing raw `ESC a` bytes outside [setStyles] would desynchronise
-///    the cache.
+///    needed (while leaving the cached `codePage` untouched). Writing raw
+///    `ESC a` or `ESC t` bytes outside this encoder would desynchronise the
+///    cache.
 class EscPosEncoder {
   /// Creates a new encoder initialised to the printer power-on style state.
   EscPosEncoder();
@@ -49,21 +57,23 @@ class EscPosEncoder {
   bool _underline = false;
   int _heightMultiplier = 1;
   int _widthMultiplier = 1;
+  int? _codePage;
 
-  /// Emits `ESC @` (`0x1B 0x40`) to initialise the printer and resets the
-  /// internal style cache back to power-on defaults.
+  /// Emits `ESC @` (`0x1B 0x40`) followed by `FS .` (`0x1C 0x2E`, cancel Kanji
+  /// character mode) to initialise the printer and resets the internal style
+  /// and code-page caches back to power-on defaults.
   List<int> reset() {
     _align = PrintlyTextAlign.left;
     _bold = false;
     _underline = false;
     _heightMultiplier = 1;
     _widthMultiplier = 1;
-    return const <int>[0x1B, 0x40];
+    _codePage = null;
+    return const <int>[0x1B, 0x40, 0x1C, 0x2E];
   }
 
-  /// Diff-emits style commands required to reach ([align], [style], [size])
-  /// from the current cached state, followed by `FS .` (`0x1C 0x2E`, cancel
-  /// Kanji mode).
+  /// Diff-emits only the style commands required to reach ([align], [style],
+  /// [size]) from the current cached state.
   ///
   /// Omitted parameters default to the printer power-on state (`left`,
   /// `normal`, `1×1`), so calling `setStyles(align: align)` before a barcode,
@@ -108,26 +118,34 @@ class EscPosEncoder {
       _widthMultiplier = w;
     }
 
-    // Cancel Kanji character mode (`FS .`). Preserved for byte-for-byte
-    // compatibility with the pre-v1.0 frozen golden; scheduled for removal in
-    // its dedicated deviation commit.
-    bytes.addAll(const <int>[0x1C, 0x2E]);
-
     return bytes;
   }
 
   /// Emits a single line of pre-encoded [encodedBytes] with the given style
-  /// parameters, preceded by `ESC $ 0 0` (absolute print position 0) and
-  /// terminated by a single line feed (`0x0A`).
+  /// parameters and optional `ESC t` [codePage] (`0..255`), terminated by a
+  /// single line feed (`0x0A`).
+  ///
+  /// When [codePage] is non-null and differs from the currently cached code
+  /// page, `ESC t codePage` (`0x1B 0x74 codePage`) is emitted before any style
+  /// diffs and cached for subsequent lines. When [codePage] is `null` (for
+  /// example, raw UTF-8 mode), no `ESC t` command is emitted and the cached
+  /// code page is left unchanged.
+  ///
+  /// Throws [RangeError] if a non-null [codePage] is outside `0..255`.
   List<int> text(
     Uint8List encodedBytes, {
     PrintlyTextAlign align = PrintlyTextAlign.left,
     PrintlyTextStyle style = PrintlyTextStyle.normal,
     PrintlyTextSize size = PrintlyTextSize.normal,
+    int? codePage,
   }) {
+    final bool emitCodePage = codePage != null && codePage != _codePage;
+    if (codePage != null) {
+      RangeError.checkValueInInterval(codePage, 0, 255, 'codePage');
+      _codePage = codePage;
+    }
     return <int>[
-      // ESC $ 0 0 — set absolute horizontal print position to column 0.
-      0x1B, 0x24, 0x00, 0x00,
+      if (emitCodePage) ...<int>[0x1B, 0x74, codePage],
       ...setStyles(align: align, style: style, size: size),
       ...encodedBytes,
       0x0A,

@@ -31,11 +31,10 @@ class NetworkViewModel extends ChangeNotifier {
        _connectDevice = connectDevice ?? _defaultConnectDevice,
        _disconnectDevice = disconnectDevice ?? _defaultDisconnectDevice;
 
-  // Uses the SDK's built-in last-device store while v0.5.0 still carries
-  // shared_preferences; v1.0 replaces this with app-owned persistence.
-  static Future<PrintlyDevice?> _defaultLoadLastDevice() =>
-      // ignore: deprecated_member_use
-      Printly.instance.loadLastConnectedDevice();
+  // The example carries no persistence plugin of its own (recents stay
+  // in-session by default); an app with its own storage can pass a
+  // `loadLastDevice` callback.
+  static Future<PrintlyDevice?> _defaultLoadLastDevice() async => null;
 
   static Future<List<PrintlyDevice>> _defaultDiscoverPrinters({
     required int port,
@@ -356,7 +355,7 @@ class NetworkViewModel extends ChangeNotifier {
   /// [PrintJob.textRaster] renders through the engine and must be awaited — a
   /// raster receipt cannot be expressed as a template.
   Future<void> printTurkishRaster() => _send('turkish raster', () async {
-    final PrintJob job = await newJob(
+    final PrintJob job = newJob(
       PrintConfig(
         paperWidth: _settings.paperWidth,
         feedLines: 3,
@@ -390,10 +389,8 @@ class NetworkViewModel extends ChangeNotifier {
 
   /// A short receipt that ends in a cut — verifies the cutter, and on a
   /// printer without one shows up as roughly 25 mm of blank feed instead.
-  Future<void> printCutTest() => _send('cut', () async {
-    final PrintJob job = await newJob(
-      PrintConfig(paperWidth: _settings.paperWidth),
-    );
+  Future<void> printCutTest() => _send('cut', () {
+    final PrintJob job = newJob(PrintConfig(paperWidth: _settings.paperWidth));
     job
       ..text('cut test', align: PrintlyTextAlign.center)
       ..feed(2);
@@ -404,30 +401,26 @@ class NetworkViewModel extends ChangeNotifier {
     return job;
   });
 
-  Future<void> _run(String label, ReceiptTemplate template) =>
-      _send(label, () async {
-        final PrintJob job = await newJob(template.config);
-        template.build(job);
-        return job;
-      });
+  Future<void> _run(String label, ReceiptTemplate template) => _send(label, () {
+    final PrintJob job = newJob(template.config);
+    template.build(job);
+    return job;
+  });
 
   /// Creates the job every test prints through.
   ///
   /// In [ticketMode] it drops printly's automatic `GS V` cut, which ignores
   /// the notch (see [_totalCut]). It does not open the
   /// job with the align-to-print-head command; see [_alignToPrintHead].
-  Future<PrintJob> newJob(PrintConfig config) => Printly.instance.newJob(
+  PrintJob newJob(PrintConfig config) => Printly.instance.newJob(
     config: _ticketMode ? ticketJobConfig(config) : config,
   );
 
   /// Builds the job [alignTicket] sends: the align-to-print-head command on
   /// its own, with no cut and no trailing feed.
-  Future<PrintJob> alignTicketJob() async {
-    final PrintJob job = await Printly.instance.newJob(
-      config: ticketJobConfig(PrintConfig(paperWidth: _settings.paperWidth)),
-    );
-    return job..raw(_alignToPrintHead);
-  }
+  PrintJob alignTicketJob() => Printly.instance.newJob(
+    config: ticketJobConfig(PrintConfig(paperWidth: _settings.paperWidth)),
+  )..raw(_alignToPrintHead);
 
   /// Feeds the paper to the next ticket's top edge.
   ///
@@ -458,7 +451,7 @@ class NetworkViewModel extends ChangeNotifier {
   /// callback instead of being duplicated four times.
   Future<void> _send(
     String label,
-    Future<PrintJob> Function() buildJob, {
+    FutureOr<PrintJob> Function() buildJob, {
     bool cutOnNotch = true,
   }) async {
     final PrintlyDevice? d = device;

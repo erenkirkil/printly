@@ -1,3 +1,53 @@
+## 1.0.0 — 2026-12-15
+
+### Breaking Changes
+
+- **`Printly.instance.newJob()` and `PrintJob.create()` are now synchronous.**
+  Both return `PrintJob` directly instead of `Future<PrintJob>`. ESC/POS
+  command framing now runs through printly's built-in pure-Dart encoder with no
+  bundled `capabilities.json` asset read at runtime; remove `await` at all
+  call sites.
+- **Removed the deprecated last-device persistence and auto-reconnect APIs.**
+  `loadLastConnectedDevice()`, `lastConnectedDevice`,
+  `forgetLastConnectedDevice()`, `reconnectLastDevice()`,
+  `enableAutoReconnect()`, and `isAutoReconnectEnabled` (deprecated since
+  `0.3.0`) have been removed from `Printly`. Persist printer records in
+  application-owned storage via `PrintlyDevice.toJson()` and
+  `PrintlyDevice.fromJson()`, and listen to `adapterState` for opt-in
+  reconnect on `BluetoothAdapterState.poweredOn`.
+- **Canonical ESC/POS wire-format simplifications.** `PrintJob` now emits:
+  1. `FS .` (`0x1C 0x2E`, cancel Kanji mode) **once per job** in the reset
+     header (`0x1B 0x40 0x1C 0x2E`) rather than on every style transition,
+     keeping single-byte Turkish glyph protection on GBK-capable firmware at a
+     constant 2-byte cost.
+  2. **No `ESC $ 0 0` (`0x1B 0x24 0x00 0x00`) prefix** before `text()` lines.
+     Callers mixing `PrintJob.raw()` with `PrintJob.text()` must end inline raw
+     printable bytes with `LF` (`0x0A`) so the print head starts at column 0.
+  3. **Cached `ESC t n` (`0x1B 0x74 n`) code-page selection.** The active code
+     page is tracked per job (`null` after `ESC @`) and emitted only when a
+     non-null charset page changes (for example, `13 → 0 → 13` across
+     `divider()`, zero extra `ESC t` bytes across consecutive lines sharing a
+     charset, and untouched cache state across `PrintlyCharset.utf8` lines).
+
+### Changed
+
+- **Pure-Dart ESC/POS encoder (`EscPosEncoder`).** `PrintJob` now frames reset,
+  modal style diffs (`ESC a`, `ESC E`, `ESC -`, `GS !`), cached `ESC t`
+  selection, line feeds (`ESC d`), full/partial cuts (`GS V`), all 7 1-D
+  barcode symbologies (`GS k` Functions A and B with strict CODABAR framing and
+  CODE128 selector validation), and `GS ( k` QR symbols directly in pure Dart.
+  Fixes two-byte little-endian QR store lengths (`pL`, `pH`) for payloads above
+  252 bytes (up to the 2,953-byte QR byte-mode ceiling) and enforces
+  release-build `RangeError` operand checks.
+
+### Removed
+
+- **`esc_pos_utils_plus` and `shared_preferences` dependencies.** Eliminates 22
+  direct and transitive packages (including `image`, `archive`, `html`,
+  `csslib`, `petitparser`, `xml`, `posix`, and platform `shared_preferences_*`
+  plugins) along with the unused 66 KB bundled `capabilities.json` asset,
+  leaving only `rxdart`, `permission_handler`, and `plugin_platform_interface`.
+
 ## 0.5.0 — 2026-12-14
 
 ### Added
