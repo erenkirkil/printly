@@ -316,6 +316,45 @@ void main() {
       expect(controller.stateOf(deviceA), ConnectionState.error);
     });
 
+    test('permission_denied error event rejects connect() with '
+        'PrintlyPermissionException', () async {
+      final Future<void> future = controller.connect(deviceA);
+      await Future<void>.delayed(Duration.zero);
+      platform.emit(
+        PrintlyConnectionEvent(
+          device: deviceA,
+          state: ConnectionState.error,
+          failureReason: PrintlyErrorCode.permissionDenied.wireName,
+        ),
+      );
+      await expectLater(future, throwsA(isA<PrintlyPermissionException>()));
+      expect(controller.stateOf(deviceA), ConnectionState.error);
+    });
+
+    test('unsupported wire error event rejects connect() with '
+        'PrintlyUnsupportedException', () async {
+      final Future<void> future = controller.connect(deviceA);
+      await Future<void>.delayed(Duration.zero);
+      platform.emit(
+        PrintlyConnectionEvent(
+          device: deviceA,
+          state: ConnectionState.error,
+          failureReason: PrintlyErrorCode.classicRequiresMfi.wireName,
+        ),
+      );
+      await expectLater(
+        future,
+        throwsA(
+          isA<PrintlyUnsupportedException>().having(
+            (PrintlyUnsupportedException e) => e.code,
+            'code',
+            PrintlyErrorCode.classicRequiresMfi,
+          ),
+        ),
+      );
+      expect(controller.stateOf(deviceA), ConnectionState.error);
+    });
+
     test('future fails on a timeout when nothing terminal arrives', () async {
       final Future<void> future = controller.connect(
         deviceA,

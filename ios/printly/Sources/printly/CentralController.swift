@@ -82,6 +82,10 @@ final class CentralController: NSObject, CBCentralManagerDelegate {
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         adapterState?.didUpdateState(central.state)
+        if central.state != .poweredOn && central.state != .unknown {
+            scan?.handleAdapterUnavailable(state: central.state)
+            connection?.handleAdapterUnavailable()
+        }
         flushPendingIfTerminal(central.state)
     }
 

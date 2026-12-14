@@ -99,6 +99,24 @@ final class ScanResultsStreamHandler: NSObject, FlutterStreamHandler {
         sink = nil
     }
 
+    /// Reconciles scan state when CoreBluetooth leaves `.poweredOn` mid-scan.
+    ///
+    /// CoreBluetooth silently cancels active scans on `.poweredOff`,
+    /// `.resetting`, or `.unauthorized` without delivering a delegate error.
+    /// Clearing `scanning` and reporting the failure on the event sink prevents
+    /// Dart's `isScanning` from wedging `true` and lets a subsequent
+    /// `startScan()` actually restart discovery once the radio returns.
+    func handleAdapterUnavailable(state: CBManagerState) {
+        guard scanning else { return }
+        scanning = false
+        let error = PrintlyError.from(terminalState: state)
+        sink?(FlutterError(
+            code: error.flutterCode,
+            message: error.reason,
+            details: nil
+        ))
+    }
+
     func didDiscover(
         peripheral: CBPeripheral,
         rssi: Int,
@@ -112,7 +130,10 @@ final class ScanResultsStreamHandler: NSObject, FlutterStreamHandler {
         // survives frames that omit the local name (CoreBluetooth caches it),
         // so a real printer is not hidden when its ADV/scan-response split
         // carries the name only part of the time.
-        if !includeUnnamed, resolvedName?.isEmpty != false { return }
+        if !includeUnnamed,
+           resolvedName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+            return
+        }
         var map: [String: Any] = [
             WireCodes.Keys.address: peripheral.identifier.uuidString,
             WireCodes.Keys.type: WireCodes.typeBle,

@@ -538,6 +538,21 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test('validates a malformed subnet synchronously like the other '
+        'argument checks', () {
+      bool threwSynchronously = false;
+      try {
+        unawaited(
+          NetworkPrinterDiscovery.discover(
+            subnet: '192.168.999',
+          ).catchError((_) => const <PrintlyDevice>[]),
+        );
+      } on FormatException {
+        threwSynchronously = true;
+      }
+      expect(threwSynchronously, isTrue);
+    });
   });
 }
 

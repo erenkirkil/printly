@@ -117,6 +117,9 @@ extension WireCodes {
         static let unsupportedTransport = "unsupported_transport"
         static let serviceDiscoveryFailed = "service_discovery_failed"
         static let noWritableCharacteristic = "no_writable_characteristic"
+        static let disconnectInProgress = "disconnect_in_progress"
+        static let stopScanFailed = "stop_scan_failed"
+        static let disconnectFailed = "disconnect_failed"
     }
 }
 

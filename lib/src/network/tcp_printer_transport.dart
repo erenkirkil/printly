@@ -176,7 +176,7 @@ class TcpPrinterTransport {
         failureReason:
             '${PrintlyErrorCode.connectFailed.wireName}: '
             '${e.message}${_osErrorSuffix(e.osError)} (${addr.canonical})'
-            '${Platform.isAndroid ? ' — declare android.permission.INTERNET' : ''}',
+            '${androidInternetHint(e.osError, isAndroid: Platform.isAndroid)}',
       );
       return;
     } on TimeoutException {
@@ -334,6 +334,24 @@ class TcpPrinterTransport {
   /// unreachable host and a denied iOS local-network permission apart.
   static String _osErrorSuffix(OSError? os) =>
       os == null ? '' : ', ${os.message} (errno = ${os.errorCode})';
+
+  static const int _eperm = 1;
+  static const int _eacces = 13;
+
+  /// Appends the missing-`INTERNET`-permission hint on Android only when the
+  /// failure could actually be caused by omitting `<uses-permission
+  /// android:name="android.permission.INTERNET"/>` (`EACCES`, `EPERM`, or a
+  /// host-lookup `SocketException` carrying no numeric `errno`). Ordinary
+  /// peer/route errors (`ECONNREFUSED`, `EHOSTUNREACH`, `ETIMEDOUT`) prove the
+  /// app already has socket access, so blaming the manifest there only
+  /// misleads debugging.
+  static String androidInternetHint(OSError? os, {required bool isAndroid}) {
+    if (!isAndroid) return '';
+    if (os == null || os.errorCode == _eperm || os.errorCode == _eacces) {
+      return ' — declare android.permission.INTERNET';
+    }
+    return '';
+  }
 
   bool _cancelled(String key, int epoch) => (_dialEpochs[key] ?? 0) != epoch;
 

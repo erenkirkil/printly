@@ -146,7 +146,7 @@ class PrintlyPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
             scanResultsHandler.stop()
             result.success(null)
         } catch (e: Throwable) {
-            result.error("stop_scan_failed", e.message, null)
+            result.error(WireCodes.Reasons.STOP_SCAN_FAILED, e.message, null)
         }
     }
 
@@ -154,7 +154,7 @@ class PrintlyPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         try {
             val device: Map<String, Any?> =
                 call.argument<Map<String, Any?>>(WireCodes.Keys.DEVICE)
-                    ?: return result.error("invalid_args", "device missing", null)
+                    ?: return result.error(WireCodes.Reasons.INVALID_ARGS, "device missing", null)
             val timeoutMs: Long? =
                 (call.argument<Any?>(WireCodes.Keys.TIMEOUT_MS) as? Number)?.toLong()
             connectionCoordinator.connect(device, timeoutMs)
@@ -168,20 +168,20 @@ class PrintlyPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         try {
             val device: Map<String, Any?> =
                 call.argument<Map<String, Any?>>(WireCodes.Keys.DEVICE)
-                    ?: return result.error("invalid_args", "device missing", null)
+                    ?: return result.error(WireCodes.Reasons.INVALID_ARGS, "device missing", null)
             connectionCoordinator.disconnect(device)
             result.success(null)
         } catch (e: Throwable) {
-            result.error("disconnect_failed", e.message, null)
+            result.error(WireCodes.Reasons.DISCONNECT_FAILED, e.message, null)
         }
     }
 
     private fun handleWrite(call: MethodCall, result: Result) {
         val device: Map<String, Any?> =
             call.argument<Map<String, Any?>>(WireCodes.Keys.DEVICE)
-                ?: return result.error("invalid_args", "device missing", null)
+                ?: return result.error(WireCodes.Reasons.INVALID_ARGS, "device missing", null)
         val bytes: ByteArray = call.argument<ByteArray>(WireCodes.Keys.BYTES)
-            ?: return result.error("invalid_args", "bytes missing", null)
+            ?: return result.error(WireCodes.Reasons.INVALID_ARGS, "bytes missing", null)
         connectionCoordinator.write(device, bytes) { error ->
             if (error == null) {
                 result.success(null)

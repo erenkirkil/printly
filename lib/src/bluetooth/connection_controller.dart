@@ -390,9 +390,17 @@ class ConnectionController {
         final PrintlyErrorCode code = PrintlyErrorCode.fromWireName(
           event.failureReason,
         );
-        _resolvePendingConnect(
-          key,
-          PrintlyConnectionException(
+        final PrintlyException mapped = switch (code) {
+          PrintlyErrorCode.permissionDenied => PrintlyPermissionException(
+            event.failureReason ?? PrintlyErrorCode.permissionDenied.wireName,
+          ),
+          PrintlyErrorCode.networkNotSupported ||
+          PrintlyErrorCode.classicRequiresMfi ||
+          PrintlyErrorCode.unsupportedPlatform => PrintlyUnsupportedException(
+            code,
+            event.failureReason ?? code.wireName,
+          ),
+          _ => PrintlyConnectionException(
             code == PrintlyErrorCode.unknown
                 ? PrintlyErrorCode.connectFailed
                 : code,
@@ -401,7 +409,8 @@ class ConnectionController {
                 : event.failureReason ??
                       PrintlyErrorCode.connectFailed.wireName,
           ),
-        );
+        };
+        _resolvePendingConnect(key, mapped);
       case ConnectionState.disconnected:
         _resolvePendingConnect(
           key,

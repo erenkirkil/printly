@@ -25,9 +25,9 @@ import 'print/printly_paper_width.dart';
 
 /// Entry point for the `printly` SDK.
 ///
-/// Access the SDK through the [Printly.instance] singleton. Public methods
-/// are added progressively across sprints (see `docs/sprints.md`). Calls to
-/// not-yet-implemented APIs throw [UnimplementedError].
+/// Access the SDK through the [Printly.instance] singleton for Bluetooth
+/// Classic, BLE, and Ethernet/Wi-Fi (TCP/9100) discovery, connection, and
+/// ESC/POS printing.
 class Printly {
   Printly._() {
     // Bound unconditionally so that a plain connect() persists the device
@@ -480,7 +480,9 @@ class Printly {
   ///
   /// Completes with a [PrintlyConnectionException] when the attempt fails
   /// (its [PrintlyException.code] distinguishes timeouts, refusals, and
-  /// dropped links).
+  /// dropped links), a [PrintlyPermissionException] when Bluetooth runtime
+  /// permission is denied, or a [PrintlyUnsupportedException] for an
+  /// unsupported transport (such as Bluetooth Classic on iOS).
   ///
   /// Network (Ethernet/Wi-Fi) devices connect over a plain TCP socket
   /// ([PrintlyDevice.network]); "connected" here means the socket is open,
@@ -555,8 +557,8 @@ class Printly {
   /// [PrintlyErrorCode.writeTimeout] (printer stopped acknowledging —
   /// usually worth a reconnect + retry), [PrintlyErrorCode.disconnected],
   /// or [PrintlyErrorCode.writeFailed]. Supported on both platforms:
-  /// Android writes over Classic RFCOMM or BLE GATT, iOS over BLE
-  /// (hardware-verified since 0.1.0).
+  /// Android writes over Classic RFCOMM, BLE GATT, or Network TCP/9100;
+  /// iOS writes over BLE GATT or Network TCP/9100.
   Future<void> print(PrintlyDevice device, PrintJob job) {
     // The write must travel over the same transport the active (or last)
     // connect() used — the native side keys the session by `type:address`.

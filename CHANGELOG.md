@@ -1,4 +1,4 @@
-## 0.5.0 — 2026-10-21
+## 0.5.0 — 2026-12-14
 
 ### Added
 
@@ -13,10 +13,10 @@
   compatibility but is never thrown. Android apps must declare
   `android.permission.INTERNET` themselves — the plugin does not declare it,
   so Bluetooth-only apps do not inherit it — and iOS apps should add
-  `NSLocalNetworkUsageDescription`. A Custom TK180 was verified to accept
-  this byte stream over Ethernet, but from macOS over a raw socket rather
-  than through printly; the printly-driven round on that printer is still
-  queued.
+  `NSLocalNetworkUsageDescription`. Verified end to end through `printly` on a
+  Custom TK180 over Ethernet (Android connect, LAN discovery, Turkish raster
+  and notched-ticket printing; iOS connect, LAN discovery, and Local Network
+  permission denial handling).
 
 - **LAN thermal printer discovery (`discoverNetworkPrinters`).** Sweeps the
   local RFC 1918 IPv4 `/24` subnet (or a caller-supplied `subnet` / `hosts`
@@ -35,6 +35,54 @@
   `PrintlyScanException` with `PrintlyErrorCode.permissionDenied` rather than
   reporting "no printers". Network connect failures now carry the OS error
   message and errno.
+
+### Fixed
+
+- **`PrintlyScanSession` stop and failed-start state hygiene.** Calling
+  `session.stop()` while a second session kept the shared native scan running
+  left the stopped session's `isScanning` snapshot stuck at `true`; it now
+  resets to `false` on release. A `session.start()` that fails at the platform
+  layer (adapter off, permission denied) now rolls back its subscription and
+  registry entry so surviving sessions still auto-stop the native scan when
+  they finish.
+- **`ScanController` `stopScan()` race during initial `startScan()`.** Stopping
+  a scan while its initial platform `startScan` call was still in flight could
+  leave an orphaned native scan and timeout timer running; the post-start guard
+  now stops the native scan immediately, matching the `classicFirst` fallback
+  path.
+- **`BluetoothManager.stream` late-subscriber replay and lazy initialisation.**
+  Reading `adapterState` without listening no longer activates the native event
+  channel (preventing premature iOS Bluetooth permission prompts), while late
+  subscribers now receive the most recently observed `BluetoothAdapterState`
+  immediately.
+- **Typed exception mapping parity across Bluetooth `connect()` and helper
+  channels.** `ConnectionController` now resolves `permission_denied` and
+  unsupported-transport connection events to `PrintlyPermissionException` and
+  `PrintlyUnsupportedException` (matching the documented `try / on` contract in
+  the README and `MethodChannelPrintly`), and Android's missing
+  `BLUETOOTH_CONNECT` check now emits `permission_denied` instead of an
+  unmapped string. `getPlatformVersion()`, `getAndroidSdkInt()`, and
+  `openBluetoothSettings()` now wrap `PlatformException`s in
+  `PrintlyException`, and Android mid-scan BLE errors emit `start_scan_failed`
+  (`PrintlyErrorCode.scanFailed`).
+- **Android Classic RFCOMM concurrent write guard.** Overlapping writes on the
+  same Classic session now reject immediately with `PrintlyErrorCode.writeBusy`
+  (without tearing down the active RFCOMM link) instead of queueing behind an
+  in-flight job with a premature 10-second watchdog.
+- **iOS CoreBluetooth adapter-off / reset reconciliation.** Toggling Bluetooth
+  off or resetting the radio mid-scan or while connected on iOS now clears the
+  native scan flag, surfaces `bluetooth_not_powered_on` on `scanErrorsStream`,
+  and transitions open BLE entries to `disconnected` (matching Android).
+- **Network validation & Android hint precision.** `discoverNetworkPrinters`
+  now validates a malformed `subnet` synchronously (`FormatException`), and
+  Android TCP connect failures only append the
+  `declare android.permission.INTERNET` hint on `EACCES`/`EPERM` (or missing
+  `OSError`), not on ordinary `ECONNREFUSED` / `EHOSTUNREACH` network errors.
+- **Flutter 3.50 compatibility.** Removed `package:flutter/material.dart` from
+  package widget tests, suppressed the Flutter 3.50 `material.dart` deprecation
+  notice in the example app while maintaining the Flutter 3.44.0 package floor,
+  and bumped the example Android build to Gradle 9.5.0 / AGP 9.3.1 / Kotlin
+  2.4.20.
 
 ## 0.4.0 — 2026-10-11
 

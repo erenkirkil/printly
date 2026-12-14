@@ -91,5 +91,18 @@ internal object WireCodes {
         const val NETWORK_NOT_SUPPORTED = "network_not_supported"
         const val UNSUPPORTED_PLATFORM = "unsupported_platform"
         const val LOCATION_SERVICES_DISABLED = "location_services_disabled"
+
+        // Not part of the shared PrintlyErrorCode vocabulary, but still
+        // channel-crossing strings mirrored in WireCodes.swift and audited by
+        // wire_parity_test.dart.
+        const val INVALID_ARGS = "invalid_args"
+        const val INVALID_PAYLOAD = "invalid_payload"
+        const val INVALID_ADDRESS = "invalid_address"
+        const val UNSUPPORTED_TRANSPORT = "unsupported_transport"
+        const val SERVICE_DISCOVERY_FAILED = "service_discovery_failed"
+        const val NO_WRITABLE_CHARACTERISTIC = "no_writable_characteristic"
+        const val DISCONNECT_IN_PROGRESS = "disconnect_in_progress"
+        const val STOP_SCAN_FAILED = "stop_scan_failed"
+        const val DISCONNECT_FAILED = "disconnect_failed"
     }
 }

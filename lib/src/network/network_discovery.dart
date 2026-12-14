@@ -129,9 +129,12 @@ class NetworkPrinterDiscovery {
     if (subnet != null && hosts != null) {
       throw ArgumentError('pass either subnet or hosts, not both');
     }
+    final List<String>? expandedSubnet = subnet == null
+        ? null
+        : expandSubnet(subnet);
 
     return _discoverAsync(
-      subnet: subnet,
+      expandedSubnet: expandedSubnet,
       hosts: hosts,
       port: port,
       probeTimeout: probeTimeout,
@@ -143,7 +146,7 @@ class NetworkPrinterDiscovery {
   }
 
   static Future<List<PrintlyDevice>> _discoverAsync({
-    required String? subnet,
+    required List<String>? expandedSubnet,
     required Iterable<String>? hosts,
     required int port,
     required Duration probeTimeout,
@@ -153,7 +156,7 @@ class NetworkPrinterDiscovery {
     required NetworkInterfaceLister? listInterfaces,
   }) async {
     final List<String> candidates = await _resolveCandidates(
-      subnet: subnet,
+      expandedSubnet: expandedSubnet,
       hosts: hosts,
       listInterfaces: listInterfaces ?? _defaultListInterfaces,
     );
@@ -312,7 +315,7 @@ class NetworkPrinterDiscovery {
   static const double _deniedUnreachableShare = 0.9;
 
   static Future<List<String>> _resolveCandidates({
-    required String? subnet,
+    required List<String>? expandedSubnet,
     required Iterable<String>? hosts,
     required NetworkInterfaceLister listInterfaces,
   }) async {
@@ -325,8 +328,8 @@ class NetworkPrinterDiscovery {
       return unique.toList(growable: false);
     }
 
-    if (subnet != null) {
-      return expandSubnet(subnet);
+    if (expandedSubnet != null) {
+      return expandedSubnet;
     }
 
     final Map<String, List<String>> interfaces;

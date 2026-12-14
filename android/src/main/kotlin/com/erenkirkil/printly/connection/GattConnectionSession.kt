@@ -200,11 +200,15 @@ internal class GattConnectionSession(
 
     private fun handleServicesDiscovered(g: BluetoothGatt, status: Int) {
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            failConnect("service_discovery_failed")
+            failConnect(WireCodes.Reasons.SERVICE_DISCOVERY_FAILED)
             return
         }
         resolveWriteCharacteristic(g)
-        if (writeChar != null) succeedConnect() else failConnect("no_writable_characteristic")
+        if (writeChar != null) {
+            succeedConnect()
+        } else {
+            failConnect(WireCodes.Reasons.NO_WRITABLE_CHARACTERISTIC)
+        }
     }
 
     private fun handleMtuChanged(grantedMtu: Int, status: Int) {
@@ -222,7 +226,7 @@ internal class GattConnectionSession(
         if (discoveryStarted || closed) return
         discoveryStarted = true
         val started = try { g.discoverServices() } catch (_: Throwable) { false }
-        if (!started) failConnect("service_discovery_failed")
+        if (!started) failConnect(WireCodes.Reasons.SERVICE_DISCOVERY_FAILED)
     }
 
     private fun cancelMtuFallback() {

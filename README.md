@@ -45,7 +45,8 @@ same states, same codes on Android and iOS — as a feature.
   print them, so Turkish works even on printers that ignore code pages
 - Screen-scoped `newScanSession()` handles and a `classicFirst` scan
   strategy alongside the process-lifetime `devicesStream`
-- Last-device persistence and opt-in auto-reconnect
+- Last-device persistence and opt-in auto-reconnect *(deprecated in 0.3.0;
+  removed in 1.0.0)*
 
 ## Turkish on any printer
 
@@ -298,7 +299,7 @@ address stored by your own app — construct the `PrintlyDevice` yourself and
 connect directly:
 
 ```dart
-const printer = PrintlyDevice(
+final printer = PrintlyDevice(
   address: 'DC:0D:30:12:34:56',
   availableTransports: {ConnectionType.classic}, // or {ConnectionType.ble}
 );
@@ -485,7 +486,7 @@ only — so forgetting it works while you develop and fails in release. See
   with the `shared_preferences` dependency. Persist the address and
   transport with your own storage and reconstruct the device via the
   public `PrintlyDevice` constructor — see "Connecting without scanning"
-  below.
+  above.
 
 ### 0.1.x → 0.2.0
 

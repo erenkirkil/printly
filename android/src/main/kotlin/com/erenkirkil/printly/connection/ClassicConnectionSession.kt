@@ -47,6 +47,7 @@ internal class ClassicConnectionSession(
     // Session teardown guard, shared with the reader thread so an intentional
     // close() is not mistaken for a remote drop.
     private val closed = AtomicBoolean(false)
+    private val writing = AtomicBoolean(false)
     @Volatile private var connectedFlag = false
     @Volatile private var onDisconnected: (() -> Unit)? = null
     @Volatile private var readerThread: Thread? = null
@@ -161,10 +162,13 @@ internal class ClassicConnectionSession(
 
     /**
      * Writes [bytes] to the open RFCOMM stream, bounded by [WRITE_TIMEOUT_MS].
-     * Rejects with `not_connected` before the link is up. The blocking write
-     * runs on the same single-thread executor as [connect]; a main-thread
-     * watchdog closes the socket to unblock a stalled write (full buffer /
-     * dead link) and reports `write_timeout`. [onResult] fires exactly once.
+     * Rejects with `not_connected` before the link is up and with `write_busy`
+     * while a previous write is still draining (matching GATT and iOS BLE so a
+     * second caller's watchdog cannot start ticking while the first job owns
+     * the single-thread executor). The blocking write runs on the same
+     * single-thread executor as [connect]; a main-thread watchdog closes the
+     * socket to unblock a stalled write (full buffer / dead link) and reports
+     * `write_timeout`. [onResult] fires exactly once.
      */
     fun write(bytes: ByteArray, onResult: (Throwable?) -> Unit) {
         // Reject before the link is up (mirrors the GATT session). Without
@@ -175,9 +179,19 @@ internal class ClassicConnectionSession(
             onResult(IOException(WireCodes.Reasons.NOT_CONNECTED))
             return
         }
+        if (!writing.compareAndSet(false, true)) {
+            onResult(IOException(WireCodes.Reasons.WRITE_BUSY))
+            return
+        }
+        if (bytes.isEmpty()) {
+            writing.set(false)
+            onResult(null)
+            return
+        }
         val done = AtomicBoolean(false)
         val watchdog = Runnable {
             if (done.compareAndSet(false, true)) {
+                writing.set(false)
                 safeClose() // unblock the stuck write and mark the link dead
                 onResult(IOException(WireCodes.Reasons.WRITE_TIMEOUT))
             }
@@ -194,8 +208,16 @@ internal class ClassicConnectionSession(
                     settle(done, watchdog) { onResult(e) }
                 }
             }
-        } catch (_: RejectedExecutionException) {
-            settle(done, watchdog) { onResult(IOException(WireCodes.Reasons.NOT_CONNECTED)) }
+        } catch (e: Throwable) {
+            settle(done, watchdog) {
+                onResult(
+                    if (e is RejectedExecutionException) {
+                        IOException(WireCodes.Reasons.NOT_CONNECTED)
+                    } else {
+                        e
+                    },
+                )
+            }
         }
     }
 
@@ -206,6 +228,7 @@ internal class ClassicConnectionSession(
     ) {
         if (done.compareAndSet(false, true)) {
             timeoutHandler.removeCallbacks(watchdog)
+            writing.set(false)
             report()
         }
     }

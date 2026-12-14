@@ -107,6 +107,52 @@ void main() {
     await transport.dispose();
   });
 
+  test(
+    'androidInternetHint suggests android.permission.INTERNET only for '
+    'permission or lookup errors, not ordinary refused/unreachable hosts',
+    () {
+      expect(
+        TcpPrinterTransport.androidInternetHint(
+          const OSError('Permission denied', 13),
+          isAndroid: true,
+        ),
+        ' — declare android.permission.INTERNET',
+      );
+      expect(
+        TcpPrinterTransport.androidInternetHint(
+          const OSError('Operation not permitted', 1),
+          isAndroid: true,
+        ),
+        ' — declare android.permission.INTERNET',
+      );
+      expect(
+        TcpPrinterTransport.androidInternetHint(null, isAndroid: true),
+        ' — declare android.permission.INTERNET',
+      );
+      expect(
+        TcpPrinterTransport.androidInternetHint(
+          const OSError('Connection refused', 111),
+          isAndroid: true,
+        ),
+        isEmpty,
+      );
+      expect(
+        TcpPrinterTransport.androidInternetHint(
+          const OSError('No route to host', 113),
+          isAndroid: true,
+        ),
+        isEmpty,
+      );
+      expect(
+        TcpPrinterTransport.androidInternetHint(
+          const OSError('Permission denied', 13),
+          isAndroid: false,
+        ),
+        isEmpty,
+      );
+    },
+  );
+
   test('connect timeout reports connect_timeout on the event stream when the '
       'connector never completes', () async {
     final Completer<Socket> never = Completer<Socket>();

@@ -704,6 +704,45 @@ void main() {
       expect(gatedPlatform.stopScanCalls, 3);
       expect(gatedController.isScanning, isFalse);
     });
+
+    test('a manual stopScan racing the initial startScan stops the '
+        'just-started native scan instead of orphaning it', () async {
+      final _GatedStartPlatform gatedPlatform = _GatedStartPlatform()
+        ..gateAtCallNumber = 1
+        ..gateOnCall = Completer<void>();
+      final ScanController gatedController = ScanController(
+        platform: gatedPlatform,
+        emitInterval: Duration.zero,
+      );
+      addTearDown(() async {
+        await gatedController.dispose();
+        await gatedPlatform.close();
+      });
+
+      final Future<void> startFuture = gatedController.startScan(
+        timeout: const Duration(milliseconds: 30),
+      );
+      await pumpEventQueue();
+      expect(gatedPlatform.startScanCalls, 1);
+
+      // Manual stop completes while native startScan is still in flight.
+      await gatedController.stopScan();
+      expect(gatedController.isScanning, isFalse);
+      expect(gatedPlatform.stopScanCalls, 1);
+
+      // Native startScan finishes late: _runStart must notice the scan was
+      // already stopped, issue a cleanup stopScan, and NOT arm the timeout
+      // timer (which would fire a third stopScan 30 ms later).
+      gatedPlatform.gateOnCall!.complete();
+      await startFuture;
+      await pumpEventQueue();
+
+      expect(gatedPlatform.stopScanCalls, 2);
+      expect(gatedController.isScanning, isFalse);
+
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(gatedPlatform.stopScanCalls, 2);
+    });
   });
 
   group('includeUnnamed', () {

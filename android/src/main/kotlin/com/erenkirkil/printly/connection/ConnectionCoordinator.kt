@@ -73,7 +73,7 @@ internal class ConnectionCoordinator(
     @SuppressLint("MissingPermission")
     fun connect(payload: Map<String, Any?>, timeoutMs: Long?) {
         if (!PermissionChecker.hasConnect(appContext)) {
-            emit(payload, WireCodes.STATE_ERROR, "bluetooth_connect_denied")
+            emit(payload, WireCodes.STATE_ERROR, WireCodes.Reasons.PERMISSION_DENIED)
             return
         }
         val adapter = currentAdapter() ?: run {
@@ -81,11 +81,11 @@ internal class ConnectionCoordinator(
             return
         }
         val type = payload[WireCodes.Keys.TYPE] as? Int ?: run {
-            emit(payload, WireCodes.STATE_ERROR, "invalid_payload")
+            emit(payload, WireCodes.STATE_ERROR, WireCodes.Reasons.INVALID_PAYLOAD)
             return
         }
         val address = payload[WireCodes.Keys.ADDRESS] as? String ?: run {
-            emit(payload, WireCodes.STATE_ERROR, "invalid_payload")
+            emit(payload, WireCodes.STATE_ERROR, WireCodes.Reasons.INVALID_PAYLOAD)
             return
         }
         val key = keyOf(type, address)
@@ -98,7 +98,7 @@ internal class ConnectionCoordinator(
                 // the stack is about to drop, so reject instead — it is
                 // simpler and more predictable than queueing the attempt, and
                 // the caller can retry once the DISCONNECTED event lands.
-                emit(payload, WireCodes.STATE_ERROR, "disconnect_in_progress")
+                emit(payload, WireCodes.STATE_ERROR, WireCodes.Reasons.DISCONNECT_IN_PROGRESS)
                 return
             }
             // A session already exists. Rather than returning silently — which
@@ -118,7 +118,7 @@ internal class ConnectionCoordinator(
         val bt = try {
             adapter.getRemoteDevice(address)
         } catch (e: Throwable) {
-            emit(payload, WireCodes.STATE_ERROR, e.message ?: "invalid_address")
+            emit(payload, WireCodes.STATE_ERROR, e.message ?: WireCodes.Reasons.INVALID_ADDRESS)
             return
         }
 
@@ -209,7 +209,7 @@ internal class ConnectionCoordinator(
                 // Deferred to a later sprint; reject instead of silently hanging.
                 emit(payload, WireCodes.STATE_ERROR, WireCodes.Reasons.NETWORK_NOT_SUPPORTED)
             }
-            else -> emit(payload, WireCodes.STATE_ERROR, "unsupported_transport")
+            else -> emit(payload, WireCodes.STATE_ERROR, WireCodes.Reasons.UNSUPPORTED_TRANSPORT)
         }
     }
 
@@ -261,7 +261,7 @@ internal class ConnectionCoordinator(
         val type = payload[WireCodes.Keys.TYPE] as? Int
         val address = payload[WireCodes.Keys.ADDRESS] as? String
         if (type == null || address == null) {
-            onResult(IllegalArgumentException("invalid_payload"))
+            onResult(IllegalArgumentException(WireCodes.Reasons.INVALID_PAYLOAD))
             return
         }
         val key = keyOf(type, address)
@@ -273,7 +273,12 @@ internal class ConnectionCoordinator(
                     mainHandler.post {
                         // A failed RFCOMM write means the link is dead — reconcile
                         // the connection state so the caller isn't left "connected".
-                        if (error != null) reconcileDeadLink(key)
+                        // Concurrent-write rejections (`write_busy`) are exempt:
+                        // the first write still owns a live socket and tearing it
+                        // down would abort the in-flight print job.
+                        if (error != null && error.message != WireCodes.Reasons.WRITE_BUSY) {
+                            reconcileDeadLink(key)
+                        }
                         onResult(error)
                     }
                 }
