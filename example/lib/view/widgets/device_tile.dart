@@ -16,6 +16,8 @@ class DeviceTile extends StatelessWidget {
   const DeviceTile({
     required this.device,
     required this.isActive,
+    required this.connectionStateStream,
+    required this.initialConnectionState,
     required this.onConnect,
     required this.onDisconnect,
     super.key,
@@ -23,6 +25,8 @@ class DeviceTile extends StatelessWidget {
 
   final PrintlyDevice device;
   final bool isActive;
+  final Stream<ConnectionState> connectionStateStream;
+  final ConnectionState initialConnectionState;
   final VoidCallback onConnect;
   final VoidCallback onDisconnect;
 
@@ -30,8 +34,8 @@ class DeviceTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     return StreamBuilder<ConnectionState>(
-      stream: Printly.instance.connectionStateOf(device),
-      initialData: Printly.instance.connectionStateSnapshotOf(device),
+      stream: connectionStateStream,
+      initialData: initialConnectionState,
       builder: (BuildContext context, AsyncSnapshot<ConnectionState> snapshot) {
         final ConnectionState state =
             snapshot.data ?? ConnectionState.disconnected;

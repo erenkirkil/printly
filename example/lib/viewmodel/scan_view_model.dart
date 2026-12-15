@@ -8,13 +8,18 @@ import 'action_log_view_model.dart';
 /// Discovery and connection lifecycle: the device list, the scan toggle and
 /// connect/disconnect.
 class ScanViewModel extends ChangeNotifier {
-  ScanViewModel({required this._log});
+  ScanViewModel({required this._log, this._printly});
 
   final ActionLogViewModel _log;
+  final Printly? _printly;
+
+  Printly get _sdk => _printly ?? Printly.instance;
 
   List<PrintlyDevice> _devices = const <PrintlyDevice>[];
   bool _scanning = false;
   bool _namedOnly = true;
+  bool _toggleBusy = false;
+  bool _disposed = false;
   PrintlyDevice? _activeDevice;
 
   StreamSubscription<List<PrintlyDevice>>? _devicesSub;
@@ -24,6 +29,19 @@ class ScanViewModel extends ChangeNotifier {
   bool get scanning => _scanning;
   bool get namedOnly => _namedOnly;
   PrintlyDevice? get activeDevice => _activeDevice;
+
+  /// Per-device connection state stream forwarded from the SDK so Views never
+  /// reach for `Printly.instance` directly.
+  Stream<ConnectionState> connectionStateOf(PrintlyDevice device) =>
+      _sdk.connectionStateOf(device);
+
+  /// Synchronous snapshot of [connectionStateOf] for [device].
+  ConnectionState connectionStateSnapshotOf(PrintlyDevice device) =>
+      _sdk.connectionStateSnapshotOf(device);
+
+  void _notifyIfAlive() {
+    if (!_disposed) notifyListeners();
+  }
 
   /// Every discovered device, unfiltered.
   List<PrintlyDevice> get devices => _devices;
@@ -56,58 +74,66 @@ class ScanViewModel extends ChangeNotifier {
   }
 
   void start() {
-    _devicesSub = Printly.instance.devicesStream.listen((
-      List<PrintlyDevice> devices,
-    ) {
+    _devicesSub = _sdk.devicesStream.listen((List<PrintlyDevice> devices) {
+      if (_disposed) return;
       _devices = devices;
-      notifyListeners();
+      _notifyIfAlive();
     });
-    _scanningSub = Printly.instance.isScanningStream.listen((bool scanning) {
+    _scanningSub = _sdk.isScanningStream.listen((bool scanning) {
+      if (_disposed) return;
       _scanning = scanning;
-      notifyListeners();
+      _notifyIfAlive();
     });
-    _activeDeviceSub = Printly.instance.activeDeviceStream.listen((
-      PrintlyDevice? device,
-    ) {
+    _activeDeviceSub = _sdk.activeDeviceStream.listen((PrintlyDevice? device) {
+      if (_disposed) return;
       _activeDevice = device;
-      notifyListeners();
+      _notifyIfAlive();
     });
   }
 
   Future<void> toggleScan() async {
+    if (_toggleBusy || _disposed) return;
+    _toggleBusy = true;
     try {
       if (_scanning) {
-        await Printly.instance.stopScan();
-        _log.success('stopScan → ok');
+        await _sdk.stopScan();
+        if (!_disposed) _log.success('stopScan → ok');
       } else {
-        final PrintlyPermissionStatus current = await Printly.instance
-            .checkPermissions();
+        final PrintlyPermissionStatus current = await _sdk.checkPermissions();
+        if (_disposed) return;
         _log.success('checkPermissions → ${current.name}');
         if (current != PrintlyPermissionStatus.granted) {
-          final PrintlyPermissionStatus asked = await Printly.instance
-              .requestPermissions();
+          final PrintlyPermissionStatus asked = await _sdk.requestPermissions();
+          if (_disposed) return;
           _log.success('requestPermissions → ${asked.name}');
           if (asked != PrintlyPermissionStatus.granted) {
             _log.failure('scan aborted → permissions ${asked.name}');
             return;
           }
         }
-        if (!await Printly.instance.isLocationServiceEnabled()) {
+        if (!await _sdk.isLocationServiceEnabled()) {
           // Android below API 31 finds nothing at all with the service off, and
           // the platform reports no error — say so instead of showing an empty
           // list the user cannot explain.
-          _log.failure(
-            'scan aborted → location service off (Android <12 needs it; '
-            'Settings → Open location settings)',
-          );
+          if (!_disposed) {
+            _log.failure(
+              'scan aborted → location service off (Android <12 needs it; '
+              'Settings → Open location settings)',
+            );
+          }
           return;
         }
-        Printly.instance.clearDevices();
-        await Printly.instance.startScan(includeUnnamed: !_namedOnly);
-        _log.success('startScan → ok (includeUnnamed=${!_namedOnly})');
+        if (_disposed) return;
+        _sdk.clearDevices();
+        await _sdk.startScan(includeUnnamed: !_namedOnly);
+        if (!_disposed) {
+          _log.success('startScan → ok (includeUnnamed=${!_namedOnly})');
+        }
       }
     } catch (error) {
-      _log.failure('scan error → $error');
+      if (!_disposed) _log.failure('scan error → $error');
+    } finally {
+      _toggleBusy = false;
     }
   }
 
@@ -120,22 +146,27 @@ class ScanViewModel extends ChangeNotifier {
       // would be a surprising side effect, and an app juggling several
       // printers may genuinely want to keep looking.
       await stopScanIfRunning();
+      if (_disposed) return;
       _log.success(
         'connect attempt → ${device.address} '
         'transports=${device.availableTransports.map((ConnectionType t) => t.name).join('+')} '
         'seenInScan=${device.seenInScan} bonded=${device.isBonded}'
         '${device.rssi != null ? ' rssi=${device.rssi}' : ''}',
       );
-      await Printly.instance.connect(device);
-      _log.success(
-        'connect → ${device.address} '
-        'via ${Printly.instance.transportOf(device)?.name}',
-      );
+      await _sdk.connect(device);
+      if (!_disposed) {
+        _log.success(
+          'connect → ${device.address} '
+          'via ${_sdk.transportOf(device)?.name}',
+        );
+      }
     } catch (error) {
-      _log.failure(
-        'connect error → '
-        'via ${Printly.instance.transportOf(device)?.name ?? 'unresolved'} · $error',
-      );
+      if (!_disposed) {
+        _log.failure(
+          'connect error → '
+          'via ${_sdk.transportOf(device)?.name ?? 'unresolved'} · $error',
+        );
+      }
     }
   }
 
@@ -146,23 +177,24 @@ class ScanViewModel extends ChangeNotifier {
   Future<void> stopScanIfRunning() async {
     if (!_scanning) return;
     try {
-      await Printly.instance.stopScan();
+      await _sdk.stopScan();
     } catch (error) {
-      _log.failure('stopScan error → $error');
+      if (!_disposed) _log.failure('stopScan error → $error');
     }
   }
 
   Future<void> disconnect(PrintlyDevice device) async {
     try {
-      await Printly.instance.disconnect(device: device);
-      _log.success('disconnect → ${device.address}');
+      await _sdk.disconnect(device: device);
+      if (!_disposed) _log.success('disconnect → ${device.address}');
     } catch (error) {
-      _log.failure('disconnect error → $error');
+      if (!_disposed) _log.failure('disconnect error → $error');
     }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     unawaited(_devicesSub?.cancel());
     unawaited(_scanningSub?.cancel());
     unawaited(_activeDeviceSub?.cancel());

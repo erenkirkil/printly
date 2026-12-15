@@ -43,7 +43,6 @@ void main() {
   };
   const Set<String> dartMethods = <String>{
     WireProtocol.mGetPlatformVersion,
-    WireProtocol.mGetAndroidSdkInt,
     WireProtocol.mOpenBluetoothSettings,
     WireProtocol.mRequestEnableBluetooth,
     WireProtocol.mStartScan,

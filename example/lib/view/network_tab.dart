@@ -8,17 +8,40 @@ import 'widgets/network_connect_card.dart';
 /// Everything a network (Ethernet/Wi-Fi) printer needs in one screen: the
 /// address, LAN discovery on TCP port 9100, the connection, and the prints
 /// used to qualify a new device.
-class NetworkTab extends StatelessWidget {
+class NetworkTab extends StatefulWidget {
   const NetworkTab({required this.vm, required this.settings, super.key});
 
   final NetworkViewModel vm;
   final SettingsViewModel settings;
 
   @override
+  State<NetworkTab> createState() => _NetworkTabState();
+}
+
+class _NetworkTabState extends State<NetworkTab> {
+  late Listenable _merged;
+
+  @override
+  void initState() {
+    super.initState();
+    _merged = Listenable.merge(<Listenable>[widget.vm, widget.settings]);
+  }
+
+  @override
+  void didUpdateWidget(NetworkTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.vm != widget.vm || oldWidget.settings != widget.settings) {
+      _merged = Listenable.merge(<Listenable>[widget.vm, widget.settings]);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final NetworkViewModel vm = widget.vm;
+    final SettingsViewModel settings = widget.settings;
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[vm, settings]),
+      listenable: _merged,
       builder: (BuildContext context, _) {
         return ListView(
           padding: const EdgeInsets.all(16),

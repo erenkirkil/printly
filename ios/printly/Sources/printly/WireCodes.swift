@@ -30,8 +30,6 @@ enum WireCodes {
     static let permDenied = 1
     static let permPermanentlyDenied = 2
     static let permRestricted = 3
-    static let permLimited = 4
-    static let permProvisional = 5
 }
 
 extension WireCodes {
@@ -75,7 +73,6 @@ extension WireCodes {
     /// Method-channel method names.
     enum Methods {
         static let getPlatformVersion = "getPlatformVersion"
-        static let getAndroidSdkInt = "getAndroidSdkInt"
         static let openBluetoothSettings = "openBluetoothSettings"
         static let requestEnableBluetooth = "requestEnableBluetooth"
         static let startScan = "startScan"

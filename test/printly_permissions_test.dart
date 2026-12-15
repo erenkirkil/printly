@@ -45,13 +45,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('PrintlyPermissionStatus wire encoding', () {
-    test('wireCode is stable 0..5 for every enum value', () {
+    test('wireCode is stable 0..3 for every enum value', () {
       expect(PrintlyPermissionStatus.granted.wireCode, 0);
       expect(PrintlyPermissionStatus.denied.wireCode, 1);
       expect(PrintlyPermissionStatus.permanentlyDenied.wireCode, 2);
       expect(PrintlyPermissionStatus.restricted.wireCode, 3);
-      expect(PrintlyPermissionStatus.limited.wireCode, 4);
-      expect(PrintlyPermissionStatus.provisional.wireCode, 5);
     });
 
     test(
@@ -63,6 +61,14 @@ void main() {
         }
         expect(
           PrintlyPermissionStatus.fromWireCode(-1),
+          PrintlyPermissionStatus.denied,
+        );
+        expect(
+          PrintlyPermissionStatus.fromWireCode(4),
+          PrintlyPermissionStatus.denied,
+        );
+        expect(
+          PrintlyPermissionStatus.fromWireCode(5),
           PrintlyPermissionStatus.denied,
         );
         expect(

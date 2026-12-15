@@ -64,27 +64,12 @@ class MethodChannelPrintly extends PrintlyPlatform {
   Stream<PrintlyConnectionEvent>? _connectionEventsStream;
 
   @override
-  Future<String?> getPlatformVersion() async {
-    try {
-      final String? version = await methodChannel.invokeMethod<String>(
+  Future<String?> getPlatformVersion() {
+    return _mapErrors<String?>(_ErrorDomain.scan, () {
+      return methodChannel.invokeMethod<String>(
         WireProtocol.mGetPlatformVersion,
       );
-      return version;
-    } on PlatformException catch (error) {
-      throw _toPrintlyException(error, _ErrorDomain.scan);
-    }
-  }
-
-  @override
-  Future<int> getAndroidSdkInt() async {
-    try {
-      final int? sdkInt = await methodChannel.invokeMethod<int>(
-        WireProtocol.mGetAndroidSdkInt,
-      );
-      return sdkInt ?? 0;
-    } on PlatformException catch (error) {
-      throw _toPrintlyException(error, _ErrorDomain.scan);
-    }
+    });
   }
 
   @override
@@ -100,51 +85,38 @@ class MethodChannelPrintly extends PrintlyPlatform {
   }
 
   @override
-  Future<bool> openBluetoothSettings() async {
-    try {
+  Future<bool> openBluetoothSettings() {
+    return _mapErrors<bool>(_ErrorDomain.scan, () async {
       final bool? opened = await methodChannel.invokeMethod<bool>(
         WireProtocol.mOpenBluetoothSettings,
       );
       return opened ?? false;
-    } on PlatformException catch (error) {
-      throw _toPrintlyException(error, _ErrorDomain.scan);
-    }
+    });
   }
 
   @override
-  Future<bool> requestEnableBluetooth() async {
-    // Unlike the void-returning calls above, this needs to both unwrap a
-    // bool *and* map errors, so it cannot reuse [_mapErrors] (void-typed) —
-    // the try/catch is inlined instead of adding a second, bool-returning
-    // error-mapping helper for a single call site.
-    try {
+  Future<bool> requestEnableBluetooth() {
+    return _mapErrors<bool>(_ErrorDomain.scan, () async {
       final bool? shown = await methodChannel.invokeMethod<bool>(
         WireProtocol.mRequestEnableBluetooth,
       );
       return shown ?? false;
-    } on PlatformException catch (error) {
-      throw _toPrintlyException(error, _ErrorDomain.scan);
-    }
+    });
   }
 
   @override
-  Future<bool> isLocationServiceEnabled() async {
-    // Same reasoning as [requestEnableBluetooth]: needs both a bool unwrap
-    // and error mapping, so it does not go through the void-typed
-    // [_mapErrors] helper.
-    try {
+  Future<bool> isLocationServiceEnabled() {
+    return _mapErrors<bool>(_ErrorDomain.scan, () async {
       final bool? satisfied = await methodChannel.invokeMethod<bool>(
         WireProtocol.mIsLocationServiceEnabled,
       );
       return satisfied ?? true;
-    } on PlatformException catch (error) {
-      throw _toPrintlyException(error, _ErrorDomain.scan);
-    }
+    });
   }
 
   @override
-  Future<bool> isLocationRequired() async {
-    try {
+  Future<bool> isLocationRequired() {
+    return _mapErrors<bool>(_ErrorDomain.scan, () async {
       final bool? required = await methodChannel.invokeMethod<bool>(
         WireProtocol.mIsLocationRequired,
       );
@@ -153,61 +125,51 @@ class MethodChannelPrintly extends PrintlyPlatform {
       // rationale it may not need. The scan itself still fails loudly if the
       // permission turns out to be missing.
       return required ?? false;
-    } on PlatformException catch (error) {
-      throw _toPrintlyException(error, _ErrorDomain.scan);
-    }
+    });
   }
 
   @override
-  Future<bool> openLocationSettings() async {
-    try {
+  Future<bool> openLocationSettings() {
+    return _mapErrors<bool>(_ErrorDomain.scan, () async {
       final bool? opened = await methodChannel.invokeMethod<bool>(
         WireProtocol.mOpenLocationSettings,
       );
       return opened ?? false;
-    } on PlatformException catch (error) {
-      throw _toPrintlyException(error, _ErrorDomain.scan);
-    }
+    });
   }
 
   @override
-  Future<PrintlyPermissionStatus> checkPermissions() async {
-    try {
+  Future<PrintlyPermissionStatus> checkPermissions() {
+    return _mapErrors<PrintlyPermissionStatus>(_ErrorDomain.scan, () async {
       final int? code = await methodChannel.invokeMethod<int>(
         WireProtocol.mCheckPermissions,
       );
       return code == null
           ? PrintlyPermissionStatus.denied
           : PrintlyPermissionStatus.fromWireCode(code);
-    } on PlatformException catch (error) {
-      throw _toPrintlyException(error, _ErrorDomain.scan);
-    }
+    });
   }
 
   @override
-  Future<PrintlyPermissionStatus> requestPermissions() async {
-    try {
+  Future<PrintlyPermissionStatus> requestPermissions() {
+    return _mapErrors<PrintlyPermissionStatus>(_ErrorDomain.scan, () async {
       final int? code = await methodChannel.invokeMethod<int>(
         WireProtocol.mRequestPermissions,
       );
       return code == null
           ? PrintlyPermissionStatus.denied
           : PrintlyPermissionStatus.fromWireCode(code);
-    } on PlatformException catch (error) {
-      throw _toPrintlyException(error, _ErrorDomain.scan);
-    }
+    });
   }
 
   @override
-  Future<bool> openAppSettings() async {
-    try {
+  Future<bool> openAppSettings() {
+    return _mapErrors<bool>(_ErrorDomain.scan, () async {
       final bool? opened = await methodChannel.invokeMethod<bool>(
         WireProtocol.mOpenAppSettings,
       );
       return opened ?? false;
-    } on PlatformException catch (error) {
-      throw _toPrintlyException(error, _ErrorDomain.scan);
-    }
+    });
   }
 
   @override
@@ -329,12 +291,12 @@ class MethodChannelPrintly extends PrintlyPlatform {
   /// Runs [action] and rethrows any [PlatformException] as the matching
   /// typed [PrintlyException], so consumers never have to parse
   /// platform-dependent code strings.
-  static Future<void> _mapErrors(
+  static Future<T> _mapErrors<T>(
     _ErrorDomain domain,
-    Future<void> Function() action,
+    Future<T> Function() action,
   ) async {
     try {
-      await action();
+      return await action();
     } on PlatformException catch (error) {
       throw _toPrintlyException(error, domain);
     }

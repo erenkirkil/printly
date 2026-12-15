@@ -18,6 +18,8 @@ internal class BluetoothPermissionsHandlerTest {
 
     private class RecordingResult : MethodChannel.Result {
         var successValue: Any? = null
+        var errorCode: String? = null
+        var errorMessage: String? = null
         var callCount: Int = 0
 
         override fun success(result: Any?) {
@@ -26,7 +28,9 @@ internal class BluetoothPermissionsHandlerTest {
         }
 
         override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
-            throw AssertionError("Unexpected error($errorCode, $errorMessage)")
+            this.errorCode = errorCode
+            this.errorMessage = errorMessage
+            callCount++
         }
 
         override fun notImplemented() {
@@ -70,6 +74,7 @@ internal class BluetoothPermissionsHandlerTest {
         var requestDispatches: Int = 0
         var lastRequestedPermissions: Array<String>? = null
         var lastRequestCode: Int = -1
+        var requestThrow: Throwable? = null
 
         val handler = BluetoothPermissionsHandler(
             sdkIntProvider = { sdkInt },
@@ -82,12 +87,14 @@ internal class BluetoothPermissionsHandlerTest {
             },
             shouldShowRationale = { _, perm -> rationale.contains(perm) },
             requestFromBinding = { _, perms, code ->
+                requestThrow?.let { throw it }
                 requestDispatches++
                 lastRequestedPermissions = perms
                 lastRequestCode = code
             },
             wasRequestedBefore = { perm -> requestedHistory.contains(perm) },
             markRequested = { perm -> requestedHistory.add(perm) },
+            clearRequested = { perm -> requestedHistory.remove(perm) },
         )
     }
 
@@ -259,5 +266,68 @@ internal class BluetoothPermissionsHandlerTest {
 
         assertEquals(WireCodes.PERM_DENIED, result.successValue)
         assertTrue(h.requestedHistory.isEmpty())
+    }
+
+    @Test
+    fun check_afterGrantThenSettingsRevokeReportsDeniedNotPermanentlyDenied() {
+        val h = Harness(
+            sdkInt = 34,
+            granted = mutableSetOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT,
+            ),
+            requestedHistory = mutableSetOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT,
+            ),
+        )
+        h.handler.attach(h.binding)
+
+        assertEquals(WireCodes.PERM_GRANTED, h.handler.check())
+
+        // User revokes BLUETOOTH_CONNECT in system settings (or Auto Backup
+        // restores the request-history file onto a fresh install).
+        h.granted.remove(Manifest.permission.BLUETOOTH_CONNECT)
+
+        assertEquals(WireCodes.PERM_DENIED, h.handler.check())
+    }
+
+    @Test
+    fun request_rollsBackPendingResultIfRequestFromBindingThrows() {
+        val h = Harness(sdkInt = 34)
+        h.handler.attach(h.binding)
+        h.requestThrow = IllegalStateException("boom")
+
+        val result1 = RecordingResult()
+        h.handler.request(result1)
+
+        assertEquals(WireCodes.Reasons.PERMISSION_DENIED, result1.errorCode)
+        assertEquals("boom", result1.errorMessage)
+        assertEquals(0, h.requestDispatches)
+
+        // Subsequent requests must not be wedged behind the failed attempt.
+        h.requestThrow = null
+        val result2 = RecordingResult()
+        h.handler.request(result2)
+
+        assertEquals(1, h.requestDispatches)
+        h.granted.addAll(
+            listOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT,
+            ),
+        )
+        assertTrue(
+            h.handler.onRequestPermissionsResult(
+                h.lastRequestCode,
+                h.lastRequestedPermissions ?: emptyArray(),
+                intArrayOf(
+                    PackageManager.PERMISSION_GRANTED,
+                    PackageManager.PERMISSION_GRANTED,
+                ),
+            ),
+        )
+        assertEquals(null, result2.errorCode)
+        assertEquals(WireCodes.PERM_GRANTED, result2.successValue)
     }
 }

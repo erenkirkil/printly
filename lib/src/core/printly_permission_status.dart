@@ -15,13 +15,7 @@ enum PrintlyPermissionStatus {
 
   /// The OS restricts the permission (e.g. parental controls or MDM); the user
   /// cannot grant it.
-  restricted,
-
-  /// iOS only: access was granted in a limited form.
-  limited,
-
-  /// iOS only: provisional (quiet) authorization.
-  provisional;
+  restricted;
 
   /// Stable wire code shared with `WireCodes.kt` (`PERM_*`) and
   /// `WireCodes.swift` (`perm*`). Do not reorder.
@@ -30,8 +24,6 @@ enum PrintlyPermissionStatus {
     PrintlyPermissionStatus.denied => 1,
     PrintlyPermissionStatus.permanentlyDenied => 2,
     PrintlyPermissionStatus.restricted => 3,
-    PrintlyPermissionStatus.limited => 4,
-    PrintlyPermissionStatus.provisional => 5,
   };
 
   /// Decodes a [wireCode] received from the native side. Unknown values fall
@@ -42,8 +34,6 @@ enum PrintlyPermissionStatus {
     1 => PrintlyPermissionStatus.denied,
     2 => PrintlyPermissionStatus.permanentlyDenied,
     3 => PrintlyPermissionStatus.restricted,
-    4 => PrintlyPermissionStatus.limited,
-    5 => PrintlyPermissionStatus.provisional,
     _ => PrintlyPermissionStatus.denied,
   };
 

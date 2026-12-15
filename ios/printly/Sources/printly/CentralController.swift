@@ -69,7 +69,12 @@ final class CentralController: NSObject, CBCentralManagerDelegate {
             return
         }
         pendingAuthorizations.append(completion)
-        ensureManager()
+        // If the shared manager already reached a terminal state (such as
+        // `.unsupported` on Simulator where authorization stays `.notDetermined`
+        // forever), `centralManagerDidUpdateState` will not fire again — flush
+        // immediately so Dart's `requestPermissions()` cannot hang.
+        let m = ensureManager()
+        flushPendingAuthorizationsIfResolved(m.state)
     }
 
     /// Resolves a peripheral by UUID. Prefers the in-memory scan cache and

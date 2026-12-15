@@ -41,12 +41,6 @@ abstract class PrintlyPlatform extends PlatformInterface {
     throw UnimplementedError('getPlatformVersion() has not been implemented.');
   }
 
-  /// Returns the Android API level (`Build.VERSION.SDK_INT`). Only meaningful
-  /// on Android; callers must guard with `Platform.isAndroid` before invoking.
-  Future<int> getAndroidSdkInt() {
-    throw UnimplementedError('getAndroidSdkInt() has not been implemented.');
-  }
-
   /// A broadcast stream of native Bluetooth adapter state changes.
   ///
   /// Listening to this stream lazily initialises the native observer

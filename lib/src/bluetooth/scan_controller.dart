@@ -338,7 +338,9 @@ class ScanController {
       _timeoutTimer?.cancel();
       _timeoutTimer = Timer(timeout, _onScanWindowElapsed);
     } catch (_) {
-      _isScanningSubject.add(false);
+      if (!_disposed) {
+        _isScanningSubject.add(false);
+      }
       _timeoutTimer?.cancel();
       _timeoutTimer = null;
       rethrow;
@@ -452,8 +454,8 @@ class ScanController {
       _emitTimer = null;
       if (!_disposed) {
         _devicesSubject.add(List<PrintlyDevice>.unmodifiable(_dedup.values));
+        _isScanningSubject.add(false);
       }
-      _isScanningSubject.add(false);
       _pendingStop = null;
     }
   }

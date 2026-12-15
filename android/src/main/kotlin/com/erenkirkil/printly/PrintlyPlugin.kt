@@ -113,7 +113,6 @@ class PrintlyPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         when (call.method) {
             WireCodes.Methods.GET_PLATFORM_VERSION ->
                 result.success("Android ${Build.VERSION.RELEASE}")
-            WireCodes.Methods.GET_ANDROID_SDK_INT -> result.success(Build.VERSION.SDK_INT)
             WireCodes.Methods.OPEN_BLUETOOTH_SETTINGS -> result.success(openBluetoothSettings())
             WireCodes.Methods.REQUEST_ENABLE_BLUETOOTH -> handleRequestEnableBluetooth(result)
             WireCodes.Methods.START_SCAN -> handleStartScan(call, result)

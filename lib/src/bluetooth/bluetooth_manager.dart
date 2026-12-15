@@ -57,14 +57,19 @@ class BluetoothManager {
     if (_subscription != null) {
       return;
     }
-    _subscription = _platform.adapterState.listen((
-      BluetoothAdapterState state,
-    ) {
-      _currentState = state;
-      if (!_subject.isClosed) {
-        _subject.add(state);
-      }
-    }, onError: _subject.addError);
+    _subscription = _platform.adapterState.listen(
+      (BluetoothAdapterState state) {
+        _currentState = state;
+        if (!_subject.isClosed) {
+          _subject.add(state);
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (!_subject.isClosed) {
+          _subject.addError(error, stackTrace);
+        }
+      },
+    );
   }
 
   /// Cancels the native subscription. Intended for tests; the SDK does not

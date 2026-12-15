@@ -34,8 +34,6 @@ internal object WireCodes {
     const val PERM_DENIED = 1
     const val PERM_PERMANENTLY_DENIED = 2
     const val PERM_RESTRICTED = 3
-    const val PERM_LIMITED = 4
-    const val PERM_PROVISIONAL = 5
 
     /** Channel names — mirrors `WireProtocol` channel constants. */
     object Channels {
@@ -48,7 +46,6 @@ internal object WireCodes {
     /** Method-channel method names — mirrors `WireProtocol.m*` constants. */
     object Methods {
         const val GET_PLATFORM_VERSION = "getPlatformVersion"
-        const val GET_ANDROID_SDK_INT = "getAndroidSdkInt"
         const val OPEN_BLUETOOTH_SETTINGS = "openBluetoothSettings"
         const val REQUEST_ENABLE_BLUETOOTH = "requestEnableBluetooth"
         const val START_SCAN = "startScan"

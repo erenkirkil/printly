@@ -88,10 +88,15 @@ class NetworkViewModel extends ChangeNotifier {
   bool _scanning = false;
   bool _started = false;
   bool _ticketMode = false;
+  bool _disposed = false;
   final List<String> _recents = <String>[];
   final List<PrintlyDevice> _discovered = <PrintlyDevice>[];
 
   StreamSubscription<ConnectionState>? _stateSub;
+
+  void _notifyIfAlive() {
+    if (!_disposed) notifyListeners();
+  }
 
   /// Host or IP the user typed. Trimmed on read.
   String get host => _host;
@@ -179,17 +184,17 @@ class NetworkViewModel extends ChangeNotifier {
   Future<void> restoreLastDevice() async {
     try {
       final PrintlyDevice? saved = await _loadLastDevice();
-      if (saved == null) return;
+      if (_disposed || saved == null) return;
       if (!saved.availableTransports.contains(ConnectionType.network)) return;
       _remember(saved.address);
       if (_host.isEmpty) {
         useRecent(saved.address);
       } else {
-        notifyListeners();
+        _notifyIfAlive();
       }
     } on Object {
       // Storage is best-effort (and unavailable in plain widget tests without
-      // a SharedPreferences mock).
+      // a storage mock).
     }
   }
 
@@ -197,12 +202,13 @@ class NetworkViewModel extends ChangeNotifier {
   /// [discovered]. When a single printer responds (or [host] is still empty),
   /// its address is filled into [host] and [port] automatically.
   Future<void> scanNetwork() async {
-    if (_busy) return;
+    if (_busy || _disposed) return;
     _busy = true;
     _scanning = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
       final List<PrintlyDevice> found = await _discoverPrinters(port: _port);
+      if (_disposed) return;
       _discovered
         ..clear()
         ..addAll(found);
@@ -218,11 +224,11 @@ class NetworkViewModel extends ChangeNotifier {
         }
       }
     } catch (error) {
-      _log.failure('network scan error → $error');
+      if (!_disposed) _log.failure('network scan error → $error');
     } finally {
       _scanning = false;
       _busy = false;
-      notifyListeners();
+      _notifyIfAlive();
     }
   }
 
@@ -260,8 +266,9 @@ class NetworkViewModel extends ChangeNotifier {
     _stateSub = Printly.instance.connectionStateOf(d).listen((
       ConnectionState s,
     ) {
+      if (_disposed) return;
       _state = s;
-      notifyListeners();
+      _notifyIfAlive();
     });
   }
 
@@ -277,15 +284,18 @@ class NetworkViewModel extends ChangeNotifier {
   /// ESC/POS bytes as garbage. The user confirms by picking it.
   Future<void> connect() async {
     final PrintlyDevice? d = device;
-    if (d == null || _busy) return;
+    if (d == null || _busy || _disposed) return;
     _busy = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
       await _connectDevice(d);
+      if (_disposed) return;
       _log.success('network connect → ${d.address}');
       _remember(d.address);
     } catch (error) {
+      if (_disposed) return;
       final int others = await _sweepAfterFailedConnect(d);
+      if (_disposed) return;
       final String hint = others > 0
           ? ' — $others other printer(s) on LAN; verify and pick one from '
                 'Discovered'
@@ -293,7 +303,7 @@ class NetworkViewModel extends ChangeNotifier {
       _log.failure('network connect error → $error$hint');
     } finally {
       _busy = false;
-      notifyListeners();
+      _notifyIfAlive();
     }
   }
 
@@ -302,9 +312,10 @@ class NetworkViewModel extends ChangeNotifier {
   /// failed sweep returns 0 and the connect error is reported on its own.
   Future<int> _sweepAfterFailedConnect(PrintlyDevice failed) async {
     _scanning = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
       final List<PrintlyDevice> found = await _discoverPrinters(port: _port);
+      if (_disposed) return 0;
       _discovered
         ..clear()
         ..addAll(found);
@@ -321,17 +332,17 @@ class NetworkViewModel extends ChangeNotifier {
   /// Closes the TCP connection to the current device.
   Future<void> disconnect() async {
     final PrintlyDevice? d = device;
-    if (d == null || _busy) return;
+    if (d == null || _busy || _disposed) return;
     _busy = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
       await _disconnectDevice(d);
-      _log.success('network disconnect → ${d.address}');
+      if (!_disposed) _log.success('network disconnect → ${d.address}');
     } catch (error) {
-      _log.failure('network disconnect error → $error');
+      if (!_disposed) _log.failure('network disconnect error → $error');
     } finally {
       _busy = false;
-      notifyListeners();
+      _notifyIfAlive();
     }
   }
 
@@ -455,11 +466,12 @@ class NetworkViewModel extends ChangeNotifier {
     bool cutOnNotch = true,
   }) async {
     final PrintlyDevice? d = device;
-    if (d == null || !canPrint) return;
+    if (d == null || !canPrint || _disposed) return;
     _busy = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
       final PrintJob job = await buildJob();
+      if (_disposed) return;
       if (_ticketMode && cutOnNotch) {
         // Order is Custom's, not ours: align to the cutter first, then cut.
         // Cutting without the alignment leaves the blade wherever the content
@@ -469,12 +481,12 @@ class NetworkViewModel extends ChangeNotifier {
           ..raw(_totalCut);
       }
       await Printly.instance.print(d, job);
-      _log.success('network print $label → ${d.address}');
+      if (!_disposed) _log.success('network print $label → ${d.address}');
     } catch (error) {
-      _log.failure('network print $label error → $error');
+      if (!_disposed) _log.failure('network print $label error → $error');
     } finally {
       _busy = false;
-      notifyListeners();
+      _notifyIfAlive();
     }
   }
 
@@ -487,6 +499,7 @@ class NetworkViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     unawaited(_stateSub?.cancel());
     super.dispose();
   }

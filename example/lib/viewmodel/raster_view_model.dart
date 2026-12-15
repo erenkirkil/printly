@@ -1,13 +1,23 @@
 import 'dart:async';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:printly/printly.dart';
 
 import '../model/image_fetcher.dart';
 import 'action_log_view_model.dart';
 import 'settings_view_model.dart';
+
+/// Signature of the text-to-bitmap renderer used by [RasterViewModel].
+typedef RasterTextRenderer =
+    Future<PrintlyBitmap> Function(
+      String text, {
+      required int width,
+      required double fontSize,
+      required PrintlyTextAlign align,
+      required bool bold,
+      required int threshold,
+    });
 
 /// Drives the raster lab: renders Turkish text to dots, previews the result on
 /// screen, and prints it once it looks right.
@@ -17,10 +27,35 @@ import 'settings_view_model.dart';
 /// actually readable on paper — but a preview of the real dithered output can,
 /// without spending any.
 class RasterViewModel extends ChangeNotifier {
-  RasterViewModel({required this._log, required this._settings});
+  RasterViewModel({
+    required this._log,
+    required this._settings,
+    this._printly,
+    RasterTextRenderer? renderText,
+  }) : _renderText = renderText ?? _defaultRenderText;
 
   final ActionLogViewModel _log;
   final SettingsViewModel _settings;
+  final Printly? _printly;
+  final RasterTextRenderer _renderText;
+
+  Printly get _sdk => _printly ?? Printly.instance;
+
+  static Future<PrintlyBitmap> _defaultRenderText(
+    String text, {
+    required int width,
+    required double fontSize,
+    required PrintlyTextAlign align,
+    required bool bold,
+    required int threshold,
+  }) => PrintlyRaster.text(
+    text,
+    width: width,
+    fontSize: fontSize,
+    align: align,
+    bold: bold,
+    threshold: threshold,
+  );
 
   static const String _sampleText =
       'PRINTLY MAĞAZA\n'
@@ -49,9 +84,17 @@ class RasterViewModel extends ChangeNotifier {
   PrintlyBitmap? _bitmap;
   ui.Image? _preview;
   bool _rendering = false;
+  bool _needsRerender = false;
   bool _busy = false;
+  bool _disposed = false;
+  int _renderEpoch = 0;
+  late PrintlyPaperWidth _lastPaperWidth = _settings.paperWidth;
   PrintlyDevice? _activeDevice;
   StreamSubscription<PrintlyDevice?>? _activeDeviceSub;
+
+  void _notifyIfAlive() {
+    if (!_disposed) notifyListeners();
+  }
 
   String get text => _text;
   double get fontSize => _fontSize;
@@ -119,13 +162,22 @@ class RasterViewModel extends ChangeNotifier {
   }
 
   void start() {
-    _activeDeviceSub = Printly.instance.activeDeviceStream.listen((
-      PrintlyDevice? device,
-    ) {
+    _lastPaperWidth = _settings.paperWidth;
+    _settings.addListener(_onSettingsChanged);
+    _activeDeviceSub = _sdk.activeDeviceStream.listen((PrintlyDevice? device) {
+      if (_disposed) return;
       _activeDevice = device;
-      notifyListeners();
+      _notifyIfAlive();
     });
     unawaited(render());
+  }
+
+  void _onSettingsChanged() {
+    if (_disposed) return;
+    if (_settings.paperWidth != _lastPaperWidth) {
+      _lastPaperWidth = _settings.paperWidth;
+      unawaited(render());
+    }
   }
 
   set text(String value) {
@@ -171,12 +223,22 @@ class RasterViewModel extends ChangeNotifier {
   }
 
   /// Re-renders the bitmap and its on-screen preview.
+  ///
+  /// Coalesces rapid slider updates: if a render is already in flight, marks
+  /// [_needsRerender] and kicks off a follow-up pass once the active one
+  /// completes so the final slider position is never dropped.
   Future<void> render() async {
-    if (_rendering) return;
+    if (_disposed) return;
+    if (_rendering) {
+      _needsRerender = true;
+      _notifyIfAlive();
+      return;
+    }
+    final int epoch = ++_renderEpoch;
     _rendering = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
-      final PrintlyBitmap rendered = await PrintlyRaster.text(
+      final PrintlyBitmap rendered = await _renderText(
         _text,
         width: _settings.paperWidth.dots,
         fontSize: _fontSize,
@@ -184,19 +246,28 @@ class RasterViewModel extends ChangeNotifier {
         bold: _bold,
         threshold: _threshold,
       );
+      if (_disposed || epoch != _renderEpoch) return;
       final ui.Image? image = rendered.isEmpty
           ? null
           : await _toImage(rendered);
+      if (_disposed || epoch != _renderEpoch) {
+        image?.dispose();
+        return;
+      }
 
       _preview?.dispose();
       _bitmap = rendered;
       _preview = image;
       _inkCoverage = _coverageOf(rendered);
     } catch (error) {
-      _log.failure('raster render error → $error');
+      if (!_disposed) _log.failure('raster render error → $error');
     } finally {
       _rendering = false;
-      notifyListeners();
+      _notifyIfAlive();
+      if (!_disposed && _needsRerender) {
+        _needsRerender = false;
+        unawaited(render());
+      }
     }
   }
 
@@ -204,11 +275,11 @@ class RasterViewModel extends ChangeNotifier {
   Future<void> printPreview() async {
     final PrintlyDevice? device = _activeDevice;
     final PrintlyBitmap? rendered = _bitmap;
-    if (device == null || rendered == null || _busy) return;
+    if (device == null || rendered == null || _busy || _disposed) return;
     _busy = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
-      final PrintJob job = Printly.instance.newJob(
+      final PrintJob job = _sdk.newJob(
         config: PrintConfig(
           paperWidth: _settings.paperWidth,
           feedLines: _feedLines,
@@ -219,8 +290,9 @@ class RasterViewModel extends ChangeNotifier {
       final int bytes = job.build().length;
 
       final Stopwatch watch = Stopwatch()..start();
-      await Printly.instance.print(device, job);
+      await _sdk.print(device, job);
       watch.stop();
+      if (_disposed) return;
 
       _log.success(
         'raster → ok · $bytes B in ${watch.elapsedMilliseconds} ms · '
@@ -228,42 +300,48 @@ class RasterViewModel extends ChangeNotifier {
         '${(inkCoverage * 100).toStringAsFixed(1)}% ink',
       );
     } catch (error) {
-      _log.failure('raster error → $error');
+      if (!_disposed) _log.failure('raster error → $error');
     } finally {
       _busy = false;
-      notifyListeners();
+      _notifyIfAlive();
     }
   }
 
-  /// Prints the widget captured by [boundaryKey] — the receipt-preview path.
-  Future<void> printWidget(GlobalKey boundaryKey) async {
+  /// Prints a widget captured by the view-supplied [capture] callback so the
+  /// view model stays free of `package:flutter/widgets.dart` (`GlobalKey`).
+  Future<void> printCapturedWidget(
+    Future<PrintlyBitmap> Function(int widthDots) capture,
+  ) async {
     final PrintlyDevice? device = _activeDevice;
-    if (device == null || _busy) return;
+    if (device == null || _busy || _disposed) return;
     _busy = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
-      final PrintJob job = Printly.instance.newJob(
+      final PrintlyBitmap rendered = await capture(_settings.paperWidth.dots);
+      if (_disposed) return;
+      final PrintJob job = _sdk.newJob(
         config: PrintConfig(
           paperWidth: _settings.paperWidth,
           feedLines: _feedLines,
           cutAfterPrint: _cutAfterPrint,
         ),
       );
-      await job.widget(boundaryKey, align: PrintlyTextAlign.left);
+      job.bitmap(rendered, align: PrintlyTextAlign.left);
       final int bytes = job.build().length;
 
       final Stopwatch watch = Stopwatch()..start();
-      await Printly.instance.print(device, job);
+      await _sdk.print(device, job);
       watch.stop();
+      if (_disposed) return;
 
       _log.success(
         'widget raster → ok · $bytes B in ${watch.elapsedMilliseconds} ms',
       );
     } catch (error) {
-      _log.failure('widget raster error → $error');
+      if (!_disposed) _log.failure('widget raster error → $error');
     } finally {
       _busy = false;
-      notifyListeners();
+      _notifyIfAlive();
     }
   }
 
@@ -274,16 +352,24 @@ class RasterViewModel extends ChangeNotifier {
   /// anywhere else, since an arbitrary photograph off the internet is exactly
   /// the kind of input that can black out a receipt and brown the printer out.
   Future<void> loadImageFromUrl(String url) async {
-    if (_rendering) return;
+    if (_rendering || _disposed) return;
+    final int epoch = ++_renderEpoch;
+    _needsRerender = false;
     _rendering = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
       final Uint8List bytes = await ImageFetcher.fetch(url);
+      if (_disposed || epoch != _renderEpoch) return;
       final PrintlyBitmap rendered = await PrintlyRaster.image(
         bytes,
         width: _settings.paperWidth.dots,
       );
+      if (_disposed || epoch != _renderEpoch) return;
       final ui.Image image = await _toImage(rendered);
+      if (_disposed || epoch != _renderEpoch) {
+        image.dispose();
+        return;
+      }
 
       _preview?.dispose();
       _bitmap = rendered;
@@ -295,10 +381,14 @@ class RasterViewModel extends ChangeNotifier {
         '${bytes.length ~/ 1024} KB downloaded',
       );
     } catch (error) {
-      _log.failure('image error → $error');
+      if (!_disposed) _log.failure('image error → $error');
     } finally {
       _rendering = false;
-      notifyListeners();
+      _notifyIfAlive();
+      if (!_disposed && _needsRerender) {
+        _needsRerender = false;
+        unawaited(render());
+      }
     }
   }
 
@@ -321,6 +411,8 @@ class RasterViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _settings.removeListener(_onSettingsChanged);
     unawaited(_activeDeviceSub?.cancel());
     _preview?.dispose();
     super.dispose();

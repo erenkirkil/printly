@@ -502,6 +502,9 @@ only — so forgetting it works while you develop and fails in release. See
     there for `printly` — `checkPermissions()`, `requestPermissions()`, and
     `openAppSettings()` are now implemented natively in Swift/Kotlin and can
     also be stubbed directly on `PrintlyPlatform` in consumer tests.
+  - `PrintlyPermissionStatus.limited`, `PrintlyPermissionStatus.provisional`,
+    and `PrintlyPlatform.getAndroidSdkInt()` (dead leftovers from
+    `permission_handler`) have been removed.
 
 - **Canonical ESC/POS wire-stream cleanup:**
   - `FS .` (`0x1C 0x2E`, cancel Kanji mode) is emitted once per job in the

@@ -86,6 +86,8 @@ class _HomeShellState extends State<HomeShell> {
               log: _log.last,
               history: _log.entries,
               onClear: _log.clear,
+              listenable: _log,
+              historyBuilder: () => _log.entries,
             ),
           ),
           Expanded(

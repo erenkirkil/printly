@@ -130,9 +130,6 @@ class NetworkRoutingPlatform extends PrintlyPlatform {
   Future<String?> getPlatformVersion() => _inner.getPlatformVersion();
 
   @override
-  Future<int> getAndroidSdkInt() => _inner.getAndroidSdkInt();
-
-  @override
   Stream<BluetoothAdapterState> get adapterState => _inner.adapterState;
 
   @override

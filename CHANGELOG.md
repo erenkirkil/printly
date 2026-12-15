@@ -28,6 +28,13 @@
      non-null charset page changes (for example, `13 → 0 → 13` across
      `divider()`, zero extra `ESC t` bytes across consecutive lines sharing a
      charset, and untouched cache state across `PrintlyCharset.utf8` lines).
+- **Removed `PrintlyPlatform.getAndroidSdkInt()` and unreachable
+  `PrintlyPermissionStatus.limited` / `.provisional` enum values.** With
+  `permission_handler` gone, the API-level permission split lives natively on
+  Android (`getAndroidSdkInt()` had zero callers in `printly` or `example`) and
+  neither Android nor CoreBluetooth ever produces `limited` or `provisional`
+  statuses. Any `switch` over `PrintlyPermissionStatus` should remove those two
+  cases.
 
 ### Changed
 

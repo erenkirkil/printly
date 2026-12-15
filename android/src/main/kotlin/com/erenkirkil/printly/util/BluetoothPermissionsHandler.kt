@@ -3,6 +3,7 @@ package com.erenkirkil.printly.util
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.ActivityCompat
@@ -39,20 +40,24 @@ internal class BluetoothPermissionsHandler(
         { b, perms, code -> ActivityCompat.requestPermissions(b.activity, perms, code) },
     private val wasRequestedBefore: (String) -> Boolean,
     private val markRequested: (String) -> Unit,
+    private val clearRequested: (String) -> Unit = {},
 ) : PluginRegistry.RequestPermissionsResultListener {
 
     constructor(appContext: Context) : this(
+        appContext = appContext,
+        prefs = lazy {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        },
+    )
+
+    private constructor(
+        appContext: Context,
+        prefs: Lazy<SharedPreferences>,
+    ) : this(
         checkSelf = { perm -> ContextCompat.checkSelfPermission(appContext, perm) },
-        wasRequestedBefore = { perm ->
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getBoolean(perm, false)
-        },
-        markRequested = { perm ->
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(perm, true)
-                .apply()
-        },
+        wasRequestedBefore = { perm -> prefs.value.getBoolean(perm, false) },
+        markRequested = { perm -> prefs.value.edit().putBoolean(perm, true).apply() },
+        clearRequested = { perm -> prefs.value.edit().remove(perm).apply() },
     )
 
     private var binding: ActivityPluginBinding? = null
@@ -126,7 +131,12 @@ internal class BluetoothPermissionsHandler(
         val isFirstInFlight = pendingResults.isEmpty()
         pendingResults.add(result)
         if (isFirstInFlight) {
-            requestFromBinding(currentBinding, missing, REQUEST_CODE)
+            try {
+                requestFromBinding(currentBinding, missing, REQUEST_CODE)
+            } catch (e: Throwable) {
+                pendingResults.remove(result)
+                result.error(WireCodes.Reasons.PERMISSION_DENIED, e.message, null)
+            }
         }
     }
 
@@ -155,8 +165,15 @@ internal class BluetoothPermissionsHandler(
             return true
         }
 
-        for (permission in permissions) {
-            markRequested(permission)
+        for (i in permissions.indices) {
+            val permission = permissions[i]
+            val granted = i < grantResults.size &&
+                grantResults[i] == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                clearRequested(permission)
+            } else {
+                markRequested(permission)
+            }
         }
 
         val currentBinding = binding
@@ -177,6 +194,9 @@ internal class BluetoothPermissionsHandler(
         afterCompletedPrompt: Boolean,
     ): Int {
         if (checkSelf(permission) == PackageManager.PERMISSION_GRANTED) {
+            if (wasRequestedBefore(permission)) {
+                clearRequested(permission)
+            }
             return WireCodes.PERM_GRANTED
         }
         if (currentBinding == null) {

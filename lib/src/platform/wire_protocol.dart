@@ -25,9 +25,6 @@ abstract final class WireProtocol {
   /// Returns the native OS version string.
   static const String mGetPlatformVersion = 'getPlatformVersion';
 
-  /// Android only: returns `Build.VERSION.SDK_INT`.
-  static const String mGetAndroidSdkInt = 'getAndroidSdkInt';
-
   /// Opens the system Bluetooth settings (Android) or app settings (iOS).
   static const String mOpenBluetoothSettings = 'openBluetoothSettings';
 
