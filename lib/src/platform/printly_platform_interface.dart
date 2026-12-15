@@ -6,6 +6,7 @@ import '../bluetooth/bluetooth_adapter_state.dart';
 import '../core/connection_event.dart';
 import '../core/connection_type.dart';
 import '../core/printly_device.dart';
+import '../core/printly_permission_status.dart';
 import 'printly_method_channel.dart';
 
 /// The interface that platform-specific implementations of `printly` must
@@ -119,6 +120,24 @@ abstract class PrintlyPlatform extends PlatformInterface {
     throw UnimplementedError(
       'openLocationSettings() has not been implemented.',
     );
+  }
+
+  /// Checks the current Bluetooth permission status without showing a system
+  /// permission prompt.
+  Future<PrintlyPermissionStatus> checkPermissions() {
+    throw UnimplementedError('checkPermissions() has not been implemented.');
+  }
+
+  /// Requests the platform-required Bluetooth runtime permissions and returns
+  /// the aggregate outcome.
+  Future<PrintlyPermissionStatus> requestPermissions() {
+    throw UnimplementedError('requestPermissions() has not been implemented.');
+  }
+
+  /// Opens this application's system settings page so the user can review or
+  /// change granted permissions.
+  Future<bool> openAppSettings() {
+    throw UnimplementedError('openAppSettings() has not been implemented.');
   }
 
   /// Asks the native side to start discovering devices of the given [types].

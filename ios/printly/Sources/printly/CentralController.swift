@@ -19,6 +19,7 @@ final class CentralController: NSObject, CBCentralManagerDelegate {
     /// first-use scan/connect must be deferred rather than guarded
     /// synchronously — a synchronous guard always fails on first use.
     private var pendingWhenPoweredOn: [(Result<Void, PrintlyError>) -> Void] = []
+    private var pendingAuthorizations: [(Int) -> Void] = []
 
     weak var adapterState: AdapterStateStreamHandler?
     weak var scan: ScanResultsStreamHandler?
@@ -53,6 +54,24 @@ final class CentralController: NSObject, CBCentralManagerDelegate {
         }
     }
 
+    /// Requests Bluetooth permission through the shared `CBCentralManager` and
+    /// invokes [completion] with the resolved `WireCodes.perm*` status code.
+    ///
+    /// When `CBCentralManager.authorization` is already determined, completes
+    /// synchronously without instantiating a manager. When `.notDetermined`,
+    /// instantiates the shared manager (which triggers Apple's one-time system
+    /// Bluetooth permission dialog) and completes once CoreBluetooth reports
+    /// the user's decision via `centralManagerDidUpdateState`.
+    func requestAuthorization(_ completion: @escaping (Int) -> Void) {
+        let current = CBCentralManager.authorization
+        if current != .notDetermined {
+            completion(WireCodes.permissionCode(for: current))
+            return
+        }
+        pendingAuthorizations.append(completion)
+        ensureManager()
+    }
+
     /// Resolves a peripheral by UUID. Prefers the in-memory scan cache and
     /// falls back to `retrievePeripherals(withIdentifiers:)` so a previously
     /// paired peripheral can be reconnected without re-scanning.
@@ -75,6 +94,14 @@ final class CentralController: NSObject, CBCentralManagerDelegate {
     /// detaches so nothing native outlives the Dart side.
     func detach() {
         pendingWhenPoweredOn.removeAll()
+        if !pendingAuthorizations.isEmpty {
+            let code = WireCodes.permissionCode(for: CBCentralManager.authorization)
+            let callbacks = pendingAuthorizations
+            pendingAuthorizations.removeAll()
+            for callback in callbacks {
+                callback(code)
+            }
+        }
         discovered.removeAll()
     }
 
@@ -86,7 +113,24 @@ final class CentralController: NSObject, CBCentralManagerDelegate {
             scan?.handleAdapterUnavailable(state: central.state)
             connection?.handleAdapterUnavailable()
         }
+        flushPendingAuthorizationsIfResolved(central.state)
         flushPendingIfTerminal(central.state)
+    }
+
+    private func flushPendingAuthorizationsIfResolved(_ state: CBManagerState) {
+        guard !pendingAuthorizations.isEmpty else { return }
+        let auth = CBCentralManager.authorization
+        // Wait while authorization is still undetermined and the manager is in
+        // a transient startup state; resolve as soon as either settles.
+        if auth == .notDetermined && (state == .unknown || state == .resetting) {
+            return
+        }
+        let code = WireCodes.permissionCode(for: auth)
+        let callbacks = pendingAuthorizations
+        pendingAuthorizations.removeAll()
+        for callback in callbacks {
+            callback(code)
+        }
     }
 
     private func flushPendingIfTerminal(_ state: CBManagerState) {

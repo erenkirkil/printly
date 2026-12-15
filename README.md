@@ -425,31 +425,16 @@ only — so forgetting it works while you develop and fails in release. See
 
 ### iOS
 
-1. Add the usage description to `ios/Runner/Info.plist`:
+1. Add the Bluetooth usage description to `ios/Runner/Info.plist` (no `Podfile`
+   preprocessor macros are required — permissions run natively through
+   CoreBluetooth and Swift Package Manager):
 
    ```xml
    <key>NSBluetoothAlwaysUsageDescription</key>
    <string>Used to find and print to your thermal printer.</string>
    ```
 
-2. Enable the Bluetooth permission strategy in `ios/Podfile` —
-   without this `requestPermissions()` always reports `permanentlyDenied`:
-
-   ```ruby
-   post_install do |installer|
-     installer.pods_project.targets.each do |target|
-       flutter_additional_ios_build_settings(target)
-       target.build_configurations.each do |config|
-         config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= [
-           '$(inherited)',
-           'PERMISSION_BLUETOOTH=1',
-         ]
-       end
-     end
-   end
-   ```
-
-3. Printing to network printers additionally needs the local-network usage
+2. Printing to network printers additionally needs the local-network usage
    description — iOS 14+ prompts on the first connection, and a denial
    surfaces as `PrintlyErrorCode.connectFailed`. Skip this if you only use
    Bluetooth; see [Network printers (TCP/9100)](#network-printers-tcp9100):
@@ -459,7 +444,7 @@ only — so forgetting it works while you develop and fails in release. See
    <string>Used to print to your network printer.</string>
    ```
 
-4. iOS limitations: Bluetooth **Classic** requires MFi certification, so
+3. iOS limitations: Bluetooth **Classic** requires MFi certification, so
    Classic printers are Android-only (`PrintlyErrorCode.classicRequiresMfi`);
    use the BLE transport on iOS. Most cheap 58 mm printers are dual-mode —
    they appear as Classic on Android and expose a BLE mode that iOS can see.
@@ -506,10 +491,17 @@ only — so forgetting it works while you develop and fails in release. See
   `printly.adapterState` and call `printly.connect(saved)` on
   `BluetoothAdapterState.poweredOn`.
 
-- **Removed `esc_pos_utils_plus` and `shared_preferences` dependencies** (22
-  direct and transitive packages dropped, including `image`, `archive`, `html`,
-  `xml`, and `posix`). If your app imported any of those packages transitively
-  without listing them in its own `pubspec.yaml`, declare them explicitly.
+- **Zero third-party runtime dependencies (`esc_pos_utils_plus`,
+  `shared_preferences`, `permission_handler`, and `rxdart` removed).** 31
+  direct and transitive packages have been dropped, leaving only Flutter's
+  official `plugin_platform_interface`.
+  - If your own app code imported any of those packages transitively without
+    declaring them in `pubspec.yaml`, add them explicitly.
+  - On iOS, you can delete the `PERMISSION_BLUETOOTH=1`
+    `GCC_PREPROCESSOR_DEFINITIONS` snippet from `ios/Podfile` if it was only
+    there for `printly` — `checkPermissions()`, `requestPermissions()`, and
+    `openAppSettings()` are now implemented natively in Swift/Kotlin and can
+    also be stubbed directly on `PrintlyPlatform` in consumer tests.
 
 - **Canonical ESC/POS wire-stream cleanup:**
   - `FS .` (`0x1C 0x2E`, cancel Kanji mode) is emitted once per job in the

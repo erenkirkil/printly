@@ -1,9 +1,8 @@
 import 'dart:async';
 
-import 'package:rxdart/rxdart.dart';
-
 import '../platform/printly_platform_interface.dart';
 import 'bluetooth_adapter_state.dart';
+import 'value_stream_subject.dart';
 
 /// Internal manager that wraps the platform [PrintlyPlatform.adapterState]
 /// stream and caches the latest emitted value so that synchronous getters
@@ -27,8 +26,8 @@ class BluetoothManager {
   /// latest observed state replayed immediately. `onListen` defers touching
   /// the native event channel (which triggers the iOS Bluetooth permission
   /// prompt) until a listener actually subscribes.
-  late final BehaviorSubject<BluetoothAdapterState> _subject =
-      BehaviorSubject<BluetoothAdapterState>(onListen: _ensureStarted);
+  late final ValueStreamSubject<BluetoothAdapterState> _subject =
+      ValueStreamSubject<BluetoothAdapterState>(onListen: _ensureStarted);
 
   StreamSubscription<BluetoothAdapterState>? _subscription;
 

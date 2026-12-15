@@ -39,14 +39,27 @@
   Fixes two-byte little-endian QR store lengths (`pL`, `pH`) for payloads above
   252 bytes (up to the 2,953-byte QR byte-mode ceiling) and enforces
   release-build `RangeError` operand checks.
+- **Native Bluetooth permissions & pure-Dart reactive streams.**
+  `checkPermissions()`, `requestPermissions()`, and `openAppSettings()` now run
+  natively on Android (`ActivityCompat` + API 31 split + config-change-safe
+  request coalescing and first-install vs permanent-denial tracking) and iOS
+  (`CBCentralManager.authorization` + shared `CentralController` prompt +
+  `UIApplication.openSettingsURLString`). iOS consumers no longer need the
+  `PERMISSION_BLUETOOTH=1` `Podfile` macro, `printly` now builds with 100%
+  Swift Package Manager dependencies on iOS, and `PrintlyPlatform` exposes
+  `checkPermissions()`, `requestPermissions()`, and `openAppSettings()` for
+  consumer test fakes. Internal Bluetooth stream subjects now use pure
+  `dart:async`.
 
 ### Removed
 
-- **`esc_pos_utils_plus` and `shared_preferences` dependencies.** Eliminates 22
+- **All third-party runtime dependencies (`esc_pos_utils_plus`,
+  `shared_preferences`, `permission_handler`, and `rxdart`).** Eliminates 31
   direct and transitive packages (including `image`, `archive`, `html`,
-  `csslib`, `petitparser`, `xml`, `posix`, and platform `shared_preferences_*`
-  plugins) along with the unused 66 KB bundled `capabilities.json` asset,
-  leaving only `rxdart`, `permission_handler`, and `plugin_platform_interface`.
+  `csslib`, `petitparser`, `xml`, `posix`, `shared_preferences_*`, and
+  `permission_handler_*`) along with the unused 66 KB bundled
+  `capabilities.json` asset, leaving only `flutter` and Flutter's official
+  `plugin_platform_interface`.
 
 ## 0.5.0 — 2026-12-14
 

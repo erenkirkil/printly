@@ -6,6 +6,7 @@ import '../core/connection_event.dart';
 import '../core/connection_type.dart';
 import '../core/printly_device.dart';
 import '../core/printly_exception.dart';
+import '../core/printly_permission_status.dart';
 import 'printly_platform_interface.dart';
 import 'wire_protocol.dart';
 
@@ -162,6 +163,46 @@ class MethodChannelPrintly extends PrintlyPlatform {
     try {
       final bool? opened = await methodChannel.invokeMethod<bool>(
         WireProtocol.mOpenLocationSettings,
+      );
+      return opened ?? false;
+    } on PlatformException catch (error) {
+      throw _toPrintlyException(error, _ErrorDomain.scan);
+    }
+  }
+
+  @override
+  Future<PrintlyPermissionStatus> checkPermissions() async {
+    try {
+      final int? code = await methodChannel.invokeMethod<int>(
+        WireProtocol.mCheckPermissions,
+      );
+      return code == null
+          ? PrintlyPermissionStatus.denied
+          : PrintlyPermissionStatus.fromWireCode(code);
+    } on PlatformException catch (error) {
+      throw _toPrintlyException(error, _ErrorDomain.scan);
+    }
+  }
+
+  @override
+  Future<PrintlyPermissionStatus> requestPermissions() async {
+    try {
+      final int? code = await methodChannel.invokeMethod<int>(
+        WireProtocol.mRequestPermissions,
+      );
+      return code == null
+          ? PrintlyPermissionStatus.denied
+          : PrintlyPermissionStatus.fromWireCode(code);
+    } on PlatformException catch (error) {
+      throw _toPrintlyException(error, _ErrorDomain.scan);
+    }
+  }
+
+  @override
+  Future<bool> openAppSettings() async {
+    try {
+      final bool? opened = await methodChannel.invokeMethod<bool>(
+        WireProtocol.mOpenAppSettings,
       );
       return opened ?? false;
     } on PlatformException catch (error) {

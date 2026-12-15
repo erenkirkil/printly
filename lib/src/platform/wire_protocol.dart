@@ -68,6 +68,18 @@ abstract final class WireProtocol {
   /// Opens the system location settings page (Android only).
   static const String mOpenLocationSettings = 'openLocationSettings';
 
+  /// Returns the current aggregate [PrintlyPermissionStatus] wire code without
+  /// triggering a system permission dialog on either Android or iOS.
+  static const String mCheckPermissions = 'checkPermissions';
+
+  /// Requests the platform-required Bluetooth runtime permissions and returns
+  /// the resulting aggregate [PrintlyPermissionStatus] wire code.
+  static const String mRequestPermissions = 'requestPermissions';
+
+  /// Opens this application's system settings page so the user can review or
+  /// change granted permissions.
+  static const String mOpenAppSettings = 'openAppSettings';
+
   // Payload keys ---------------------------------------------------------
 
   /// A serialised device map (see `PrintlyDevice.toJson`).

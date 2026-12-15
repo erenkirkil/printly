@@ -54,6 +54,9 @@ void main() {
     WireProtocol.mIsLocationServiceEnabled,
     WireProtocol.mIsLocationRequired,
     WireProtocol.mOpenLocationSettings,
+    WireProtocol.mCheckPermissions,
+    WireProtocol.mRequestPermissions,
+    WireProtocol.mOpenAppSettings,
   };
   const Set<String> dartKeys = <String>{
     WireProtocol.keyDevice,
@@ -94,6 +97,8 @@ void main() {
       'typeNetwork': ConnectionType.network.wireCode,
       for (final ConnectionState s in ConnectionState.values)
         'state${_capitalize(s.name)}': s.wireCode,
+      for (final PrintlyPermissionStatus p in PrintlyPermissionStatus.values)
+        'perm${_capitalize(p.name)}': p.wireCode,
     };
 
     test('Kotlin and Swift agree with the Dart enums', () {

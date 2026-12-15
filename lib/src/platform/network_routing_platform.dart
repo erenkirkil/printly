@@ -5,6 +5,7 @@ import '../bluetooth/bluetooth_adapter_state.dart';
 import '../core/connection_event.dart';
 import '../core/connection_type.dart';
 import '../core/printly_device.dart';
+import '../core/printly_permission_status.dart';
 import '../network/tcp_printer_transport.dart';
 import 'printly_platform_interface.dart';
 
@@ -148,6 +149,17 @@ class NetworkRoutingPlatform extends PrintlyPlatform {
 
   @override
   Future<bool> openLocationSettings() => _inner.openLocationSettings();
+
+  @override
+  Future<PrintlyPermissionStatus> checkPermissions() =>
+      _inner.checkPermissions();
+
+  @override
+  Future<PrintlyPermissionStatus> requestPermissions() =>
+      _inner.requestPermissions();
+
+  @override
+  Future<bool> openAppSettings() => _inner.openAppSettings();
 
   @override
   Future<void> startScan({
