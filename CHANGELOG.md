@@ -7,6 +7,7 @@
 - Replaced `esc_pos_utils_plus` with a built-in pure-Dart `EscPosEncoder` (fixes two-byte QR payload lengths above 252 bytes and adds release-build operand checks).
 - Moved Bluetooth permission handling (`checkPermissions()`, `requestPermissions()`, `openAppSettings()`) to native Android/iOS and exposed them on `PrintlyPlatform`; iOS apps no longer need the `PERMISSION_BLUETOOTH=1` Podfile macro and build with 100% Swift Package Manager dependencies.
 - Removed all third-party runtime dependencies (`esc_pos_utils_plus`, `shared_preferences`, `permission_handler`, `rxdart`), eliminating 31 direct and transitive packages and the 66 KB `capabilities.json` asset.
+- Fixed Android 14+ (API 34+) Bluetooth Classic discovery where package-targeted `ACTION_FOUND` broadcasts from `com.android.bluetooth` were dropped when the receiver was registered as `RECEIVER_NOT_EXPORTED`.
 
 ## 0.5.0
 
