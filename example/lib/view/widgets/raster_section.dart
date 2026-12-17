@@ -228,7 +228,12 @@ class _RasterSectionState extends State<RasterSection> {
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: vm.canPrint
-                      ? () => vm.printWidget(_boundaryKey)
+                      ? () => vm.printCapturedWidget(
+                          (int width) => PrintlyRaster.widgetKey(
+                            _boundaryKey,
+                            width: width,
+                          ),
+                        )
                       : null,
                   icon: const Icon(Icons.widgets_outlined),
                   label: const Text('Print the widget capture instead'),

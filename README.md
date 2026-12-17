@@ -35,9 +35,11 @@ same states, same codes on Android and iOS — as a feature.
   cross-platform `PrintlyErrorCode` vocabulary — no string parsing
 - Built-in permission flow (Android 12+ runtime permissions, iOS) plus
   `requestEnableBluetooth()` to prompt the user to turn the radio on
-- Fluent ESC/POS `PrintJob` builder: text, feed, cut, divider, 7 barcode
-  symbologies, QR with smart module sizing, and an opt-in `unmappable`
-  policy for sanitizing payloads a QR/barcode symbology can't encode
+- Fluent, pure-Dart ESC/POS `PrintJob` builder (synchronous `newJob()`, no
+  bundled capability-profile JSON): text, feed, cut, divider, 7 barcode
+  symbologies, QR with smart module sizing (up to 2,953 bytes), and an opt-in
+  `unmappable` policy for sanitizing payloads a QR/barcode symbology can't
+  encode
 - Turkish character support (CP857 primary, Windows-1254/ISO-8859-9
   fallbacks) with byte tables verified against the Unicode mappings, plus a
   standalone `TurkishCodePage.toLatin1()` sanitizer
@@ -45,8 +47,6 @@ same states, same codes on Android and iOS — as a feature.
   print them, so Turkish works even on printers that ignore code pages
 - Screen-scoped `newScanSession()` handles and a `classicFirst` scan
   strategy alongside the process-lifetime `devicesStream`
-- Last-device persistence and opt-in auto-reconnect *(deprecated in 0.3.0;
-  removed in 1.0.0)*
 
 ## Turkish on any printer
 
@@ -60,7 +60,7 @@ page from 0 to 50 was swept, none took effect.)
 So printly can draw the glyphs instead and send the dots:
 
 ```dart
-final job = await printly.newJob(
+final job = printly.newJob(
   config: const PrintConfig(paperWidth: PrintlyPaperWidth.mm58),
 );
 await job.textRaster('PRINTLY MAĞAZA', align: PrintlyTextAlign.center, bold: true);
@@ -127,7 +127,7 @@ printly.devicesStream.listen((devices) => /* show list */ ...);
 await printly.connect(device);
 
 // 3. Build and print a receipt
-final job = await printly.newJob(paperWidth: PrintlyPaperWidth.mm58);
+final job = printly.newJob(paperWidth: PrintlyPaperWidth.mm58);
 job
   ..text('MAĞAZA', align: PrintlyTextAlign.center,
       style: PrintlyTextStyle.bold, charset: PrintlyCharset.turkish)
@@ -308,8 +308,9 @@ await printly.connect(printer);
 
 This skips the scan entirely: no location-service gate, no 10-second wait,
 no list to pick from. It also composes into a "remember my printer" flow —
-persist `address` and the transport with whatever storage your app already
-uses, rebuild the device on startup, connect.
+persist `jsonEncode(device.toJson())` with whatever storage your app already
+uses, rebuild it on startup via `PrintlyDevice.fromJson(jsonDecode(raw))`, and
+connect.
 
 **iOS caveat:** on iOS the `address` is not a MAC — CoreBluetooth hides MAC
 addresses and identifies peripherals by a per-phone UUID that can only be
@@ -326,7 +327,7 @@ Bluetooth one:
 ```dart
 final printer = PrintlyDevice.network(host: '192.168.0.5', port: 9100);
 await printly.connect(printer);
-final job = await printly.newJob(paperWidth: PrintlyPaperWidth.mm58);
+final job = printly.newJob(paperWidth: PrintlyPaperWidth.mm58);
 job.text('Merhaba');
 await printly.print(printer, job);
 await printly.disconnect(device: printer);
@@ -424,31 +425,16 @@ only — so forgetting it works while you develop and fails in release. See
 
 ### iOS
 
-1. Add the usage description to `ios/Runner/Info.plist`:
+1. Add the Bluetooth usage description to `ios/Runner/Info.plist` (no `Podfile`
+   preprocessor macros are required — permissions run natively through
+   CoreBluetooth and Swift Package Manager):
 
    ```xml
    <key>NSBluetoothAlwaysUsageDescription</key>
    <string>Used to find and print to your thermal printer.</string>
    ```
 
-2. Enable the Bluetooth permission strategy in `ios/Podfile` —
-   without this `requestPermissions()` always reports `permanentlyDenied`:
-
-   ```ruby
-   post_install do |installer|
-     installer.pods_project.targets.each do |target|
-       flutter_additional_ios_build_settings(target)
-       target.build_configurations.each do |config|
-         config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= [
-           '$(inherited)',
-           'PERMISSION_BLUETOOTH=1',
-         ]
-       end
-     end
-   end
-   ```
-
-3. Printing to network printers additionally needs the local-network usage
+2. Printing to network printers additionally needs the local-network usage
    description — iOS 14+ prompts on the first connection, and a denial
    surfaces as `PrintlyErrorCode.connectFailed`. Skip this if you only use
    Bluetooth; see [Network printers (TCP/9100)](#network-printers-tcp9100):
@@ -458,12 +444,76 @@ only — so forgetting it works while you develop and fails in release. See
    <string>Used to print to your network printer.</string>
    ```
 
-4. iOS limitations: Bluetooth **Classic** requires MFi certification, so
+3. iOS limitations: Bluetooth **Classic** requires MFi certification, so
    Classic printers are Android-only (`PrintlyErrorCode.classicRequiresMfi`);
    use the BLE transport on iOS. Most cheap 58 mm printers are dual-mode —
    they appear as Classic on Android and expose a BLE mode that iOS can see.
 
 ## Migrating between versions
+
+### 0.5.0 → 1.0.0
+
+- **`newJob()` and `PrintJob.create()` are now synchronous.** Both return
+  `PrintJob` directly instead of `Future<PrintJob>` — ESC/POS framing now runs
+  through printly's pure-Dart encoder with no runtime asset read. Drop `await`
+  (or `.then(...)`) at every call site:
+
+  ```dart
+  // Before (0.5.0):
+  final job = await printly.newJob(paperWidth: PrintlyPaperWidth.mm58);
+
+  // Now (1.0.0):
+  final job = printly.newJob(paperWidth: PrintlyPaperWidth.mm58);
+  ```
+
+- **Removed the deprecated last-device persistence and auto-reconnect APIs**
+  (`loadLastConnectedDevice()`, `lastConnectedDevice`,
+  `forgetLastConnectedDevice()`, `reconnectLastDevice()`,
+  `enableAutoReconnect()`, `isAutoReconnectEnabled`) together with the
+  `shared_preferences` dependency. Persist the printer in your own storage
+  using `PrintlyDevice.toJson()` / `PrintlyDevice.fromJson()`:
+
+  ```dart
+  // Save after a successful connect:
+  await storage.write('last_printer', jsonEncode(device.toJson()));
+
+  // Restore and reconnect on startup:
+  final raw = await storage.read('last_printer');
+  final saved = raw == null
+      ? null
+      : PrintlyDevice.fromJson((jsonDecode(raw) as Map).cast<String, Object?>());
+  if (saved != null) {
+    await printly.connect(saved);
+  }
+  ```
+
+  To retry automatically when Bluetooth turns back on, subscribe to
+  `printly.adapterState` and call `printly.connect(saved)` on
+  `BluetoothAdapterState.poweredOn`.
+
+- **Zero third-party runtime dependencies (`esc_pos_utils_plus`,
+  `shared_preferences`, `permission_handler`, and `rxdart` removed).** 31
+  direct and transitive packages have been dropped, leaving only Flutter's
+  official `plugin_platform_interface`.
+  - If your own app code imported any of those packages transitively without
+    declaring them in `pubspec.yaml`, add them explicitly.
+  - On iOS, you can delete the `PERMISSION_BLUETOOTH=1`
+    `GCC_PREPROCESSOR_DEFINITIONS` snippet from `ios/Podfile` if it was only
+    there for `printly` — `checkPermissions()`, `requestPermissions()`, and
+    `openAppSettings()` are now implemented natively in Swift/Kotlin and can
+    also be stubbed directly on `PrintlyPlatform` in consumer tests.
+  - `PrintlyPermissionStatus.limited`, `PrintlyPermissionStatus.provisional`,
+    and `PrintlyPlatform.getAndroidSdkInt()` (dead leftovers from
+    `permission_handler`) have been removed.
+
+- **Canonical ESC/POS wire-stream cleanup:**
+  - `FS .` (`0x1C 0x2E`, cancel Kanji mode) is emitted once per job in the
+    `ESC @` header (`0x1B 0x40 0x1C 0x2E`) instead of on every style update.
+  - `ESC $ 0 0` (`0x1B 0x24 0x00 0x00`) is no longer emitted before each
+    `text()` line. If you write inline printable bytes via `job.raw(...)`,
+    terminate the line with `LF` (`0x0A`) before calling `job.text(...)`.
+  - `ESC t n` (`0x1B 0x74 n`) is now cached per job and emitted only when the
+    active code page changes.
 
 ### 0.2.x → 0.3.0
 
@@ -557,7 +607,7 @@ before the apps that depend on it:
 | Printer | Transport | Paper | Notes |
 | --- | --- | --- | --- |
 | Cashino PTP-II | Classic (SPP) + BLE | 58 mm | Text/QR/barcode verified on Android 12; BLE print verified from iOS. **Ignores `ESC t` entirely** (pages 0–50 swept, none took effect) — Turkish works here through the raster path, verified on paper. Supports `GS v 0`; no cutter, and it answers the cut command by feeding blank paper. |
-| Custom TK180 | Network (TCP/9100) | 52 mm ticket | Connect, LAN discovery and Turkish raster receipts verified on paper through printly from Android; connect and discovery from iOS. `ESC t` **is** honoured, but Turkish code pages (PC857/WPC1254) are not installed in this firmware — Turkish prints through the raster path (`GS v 0`). **Pre-notched ticket stock:** `GS V` cuts wherever the content ends, not on the notch; cut with Custom's `GS F8` (align to cutter) + `ESC i` sent through `raw()` and drop the trailing feed — the example's *Ticket mode* does this. The printer aligns loaded stock itself, so an extra `GS F6` (align to print head) feeds one blank ticket. No SNMP, no web interface; accepted a second TCP connection while one was open. DHCP off from the factory (static IP). |
+| Custom TK180 | Network (TCP/9100) | 52 mm ticket | Connect, LAN discovery and Turkish raster receipts verified on paper through printly from Android; connect and discovery from iOS. `ESC t` **is** honoured, but Turkish code pages (PC857/WPC1254) are not installed in this firmware — Turkish prints through the raster path (`GS v 0`). **Pre-notched ticket stock:** `GS V` cuts wherever the content ends, not on the notch; cut with Custom's `GS F8` (align to cutter) + `ESC i` sent through `raw()` and drop the trailing feed — the example's *Ticket mode* does this. The printer aligns loaded stock itself, so an extra `GS F6` (align to print head) feeds one blank ticket. No SNMP, no web interface; single-socket TCP stack (a second connection drops the first, last-writer-wins). DHCP off from the factory (static IP). |
 
 Two printers so far: the PTP-II was driven by printly on Android and iOS, and
 the TK180 by printly over the network on Android (printing) and iOS (connect

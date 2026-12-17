@@ -51,7 +51,8 @@ class _PrintTabState extends State<PrintTab> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(
-                  'Connect a device on the Scan tab to enable printing.',
+                  'Connect a device on the Scan or Network tab to enable '
+                  'printing.',
                   style: theme.textTheme.bodySmall,
                 ),
               ),

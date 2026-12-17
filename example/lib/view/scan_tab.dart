@@ -7,16 +7,40 @@ import 'widgets/devices_list.dart';
 import 'widgets/info_card.dart';
 
 /// Discovery: adapter state, the scan toggle and the device list.
-class ScanTab extends StatelessWidget {
+class ScanTab extends StatefulWidget {
   const ScanTab({required this.scan, required this.bluetooth, super.key});
 
   final ScanViewModel scan;
   final BluetoothViewModel bluetooth;
 
   @override
+  State<ScanTab> createState() => _ScanTabState();
+}
+
+class _ScanTabState extends State<ScanTab> {
+  late Listenable _merged;
+
+  @override
+  void initState() {
+    super.initState();
+    _merged = Listenable.merge(<Listenable>[widget.scan, widget.bluetooth]);
+  }
+
+  @override
+  void didUpdateWidget(ScanTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scan != widget.scan ||
+        oldWidget.bluetooth != widget.bluetooth) {
+      _merged = Listenable.merge(<Listenable>[widget.scan, widget.bluetooth]);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final ScanViewModel scan = widget.scan;
+    final BluetoothViewModel bluetooth = widget.bluetooth;
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[scan, bluetooth]),
+      listenable: _merged,
       builder: (BuildContext context, _) {
         return ListView(
           padding: const EdgeInsets.all(16),
@@ -63,6 +87,8 @@ class ScanTab extends StatelessWidget {
               devices: scan.visibleDevices,
               activeDevice: scan.activeDevice,
               scanning: scan.scanning,
+              connectionStateOf: scan.connectionStateOf,
+              connectionStateSnapshotOf: scan.connectionStateSnapshotOf,
               onConnect: scan.connect,
               onDisconnect: scan.disconnect,
             ),

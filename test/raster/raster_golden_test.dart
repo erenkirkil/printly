@@ -9,8 +9,8 @@ import 'package:printly/src/raster/raster_encoder.dart';
 /// Deliberately tiny so the whole thing is verifiable by eye against the
 /// ESC/POS spec. Regenerate DELIBERATELY — if this constant changes, work out
 /// which byte moved and why before touching it. It pins printly's own encoder,
-/// which is a separate concern from `print_golden_test.dart` (that one pins the
-/// wrapped `esc_pos_utils_plus` generator across dependency bumps).
+/// which is a separate concern from `escpos_frozen_golden_test.dart` (that one
+/// pins `PrintJob`'s ESC/POS text, barcode and QR wire format).
 // dart format off
 const List<int> kGoldenRasterBytes = <int>[
   // GS v 0, m = 0 (normal density both axes)

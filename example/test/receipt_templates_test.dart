@@ -35,29 +35,23 @@ int _count(List<int> haystack, List<int> needle) {
 
 /// Builds a template's job offline — no device, no platform channel.
 ///
-/// Goes through the public [PrintJob.create]; `PrintJob.fromGenerator` is
-/// `@visibleForTesting` inside the package and must not be reached for from a
-/// separate package.
-Future<Uint8List> render(ReceiptTemplate template) async {
-  final PrintJob job = await PrintJob.create(config: template.config);
+/// Goes through the public synchronous [PrintJob.create] entrypoint.
+Uint8List render(ReceiptTemplate template) {
+  final PrintJob job = PrintJob.create(config: template.config);
   template.build(job);
   return job.build();
 }
 
 void main() {
-  // PrintJob.create loads the ESC/POS capability profile from an asset bundle,
-  // which needs the binding even in a plain test().
-  TestWidgetsFlutterBinding.ensureInitialized();
-
   group('ReceiptTemplates', () {
-    test('turkish selects CP857 and cuts exactly once', () async {
+    test('turkish selects CP857 and cuts exactly once', () {
       final ReceiptTemplate template = ReceiptTemplates.turkish(
         PrintlyPaperWidth.mm58,
       );
       expect(template.config.charset, PrintlyCharset.turkish);
       expect(template.config.cutAfterPrint, isTrue);
 
-      final Uint8List bytes = await render(template);
+      final Uint8List bytes = render(template);
       expect(
         _contains(bytes, <int>[0x1B, 0x74, 0x0D]),
         isTrue,
@@ -66,8 +60,8 @@ void main() {
       expect(_count(bytes, <int>[0x1D, 0x56]), 1, reason: 'GS V, one cut');
     });
 
-    test('turkish carries the Turkish glyphs as CP857 bytes', () async {
-      final Uint8List bytes = await render(
+    test('turkish carries the Turkish glyphs as CP857 bytes', () {
+      final Uint8List bytes = render(
         ReceiptTemplates.turkish(PrintlyPaperWidth.mm58),
       );
       final List<int> magaza = TurkishCodePage.encode(
@@ -82,8 +76,8 @@ void main() {
       );
     });
 
-    test('charsetDiagnostic sweeps every page from 0 to 50', () async {
-      final Uint8List bytes = await render(
+    test('charsetDiagnostic sweeps every page from 0 to 50', () {
+      final Uint8List bytes = render(
         ReceiptTemplates.charsetDiagnostic(PrintlyPaperWidth.mm58),
       );
       for (int n = 0; n <= 50; n++) {
@@ -95,9 +89,9 @@ void main() {
       }
     });
 
-    test('layout ruler matches the paper width', () async {
+    test('layout ruler matches the paper width', () {
       for (final PrintlyPaperWidth paper in PrintlyPaperWidth.values) {
-        final Uint8List bytes = await render(ReceiptTemplates.layout(paper));
+        final Uint8List bytes = render(ReceiptTemplates.layout(paper));
         final String ruler = List<String>.generate(
           paper.maxCharsPerLine,
           (int i) => '${(i + 1) % 10}',
@@ -123,18 +117,18 @@ void main() {
       );
     });
 
-    test('barcode rejects an invalid payload at build time', () async {
+    test('barcode rejects an invalid payload at build time', () {
       final ReceiptTemplate template = ReceiptTemplates.barcode(
         PrintlyPaperWidth.mm58,
         data: 'NOT-DIGITS',
         type: PrintlyBarcodeType.ean13,
       );
-      await expectLater(render(template), throwsArgumentError);
+      expect(() => render(template), throwsArgumentError);
     });
 
-    test('qr embeds the payload length in the header line', () async {
+    test('qr embeds the payload length in the header line', () {
       const String data = 'PRINTLY';
-      final Uint8List bytes = await render(
+      final Uint8List bytes = render(
         ReceiptTemplates.qr(
           PrintlyPaperWidth.mm58,
           data: data,

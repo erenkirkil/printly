@@ -29,6 +29,12 @@ internal object WireCodes {
     const val ADAPTER_POWERED_OFF = 4
     const val ADAPTER_POWERED_ON = 5
 
+    // PrintlyPermissionStatus
+    const val PERM_GRANTED = 0
+    const val PERM_DENIED = 1
+    const val PERM_PERMANENTLY_DENIED = 2
+    const val PERM_RESTRICTED = 3
+
     /** Channel names — mirrors `WireProtocol` channel constants. */
     object Channels {
         const val METHOD = "printly"
@@ -40,7 +46,6 @@ internal object WireCodes {
     /** Method-channel method names — mirrors `WireProtocol.m*` constants. */
     object Methods {
         const val GET_PLATFORM_VERSION = "getPlatformVersion"
-        const val GET_ANDROID_SDK_INT = "getAndroidSdkInt"
         const val OPEN_BLUETOOTH_SETTINGS = "openBluetoothSettings"
         const val REQUEST_ENABLE_BLUETOOTH = "requestEnableBluetooth"
         const val START_SCAN = "startScan"
@@ -51,6 +56,9 @@ internal object WireCodes {
         const val IS_LOCATION_SERVICE_ENABLED = "isLocationServiceEnabled"
         const val IS_LOCATION_REQUIRED = "isLocationRequired"
         const val OPEN_LOCATION_SETTINGS = "openLocationSettings"
+        const val CHECK_PERMISSIONS = "checkPermissions"
+        const val REQUEST_PERMISSIONS = "requestPermissions"
+        const val OPEN_APP_SETTINGS = "openAppSettings"
     }
 
     /** Payload map keys — mirrors `WireProtocol.key*` constants. */

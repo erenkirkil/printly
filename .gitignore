@@ -36,7 +36,11 @@ migrate_working_dir/
 # Private development notes (not for public package)
 docs/
 
-# Claude Code — local settings, skills, agents, memory
+# AI coding assistants — local settings, skills, agents, memory
+.agents/
 .claude/
+.gemini/
+AGENTS.md
 CLAUDE.md
+GEMINI.md
 

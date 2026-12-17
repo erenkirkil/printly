@@ -90,6 +90,16 @@ void main() {
   );
 
   group('persistence & LAN discovery / failed-connect sweep', () {
+    test(
+      'default restoreLastDevice is a no-op with session-only recents',
+      () async {
+        await vm.restoreLastDevice();
+
+        expect(vm.host, isEmpty);
+        expect(vm.recents, isEmpty);
+      },
+    );
+
     test('restoreLastDevice populates host, port, and recents when last device '
         'was a network printer', () async {
       final NetworkViewModel customVm = NetworkViewModel(

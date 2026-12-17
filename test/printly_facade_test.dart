@@ -1,18 +1,11 @@
-// The last-device persistence cluster is deprecated (removal lands in
-// v1.0.0) but must stay covered until it is actually deleted.
-// ignore_for_file: deprecated_member_use_from_same_package
-
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:printly/printly.dart';
 import 'package:printly/src/bluetooth/connection_controller.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakePlatform extends PrintlyPlatform with MockPlatformInterfaceMixin {
   final StreamController<PrintlyConnectionEvent> events =
@@ -124,9 +117,6 @@ final PrintlyDevice dualModeDevice = PrintlyDevice(
   name: 'Dual-mode printer',
 );
 
-const String _deviceKey = 'printly.last_connected_device';
-const String _autoReconnectKey = 'printly.auto_reconnect_enabled';
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -141,134 +131,23 @@ void main() {
     await platform.close();
   });
 
-  /// Drives a connect through the facade to the `connected` state.
-  Future<void> establish(Printly printly) async {
-    final Future<void> f = printly.connect(device);
-    await Future<void>.delayed(Duration.zero);
-    platform.events.add(
-      PrintlyConnectionEvent(device: device, state: ConnectionState.connected),
-    );
-    await f;
-  }
-
-  group('last-device persistence', () {
-    test('a plain connect() persists the device without any store-touching '
-        'API being called first (regression)', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
+  group('newJob (synchronous)', () {
+    test('returns a PrintJob synchronously with default 58 mm paper', () {
       final Printly printly = Printly.forTesting();
+      final PrintJob job = printly.newJob();
 
-      await establish(printly);
-      await pumpEventQueue();
-
-      expect(printly.lastConnectedDevice, device);
-      // Equality is address-only (C1) — assert availableTransports too.
-      expect(
-        printly.lastConnectedDevice!.availableTransports,
-        device.availableTransports,
-      );
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      final String? raw = prefs.getString(_deviceKey);
-      expect(raw, isNotNull);
-      expect(
-        PrintlyDevice.fromJson(
-          (json.decode(raw!) as Map).cast<String, Object?>(),
-        ),
-        device,
-      );
+      expect(job.paperWidth, PrintlyPaperWidth.mm58);
+      expect(job.text('OK').build(), isNotEmpty);
     });
 
-    test('reconnectLastDevice() works on a fresh launch after a plain '
-        'connect in the previous session', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{
-        _deviceKey: json.encode(device.toJson()),
-      });
+    test('config paperWidth takes precedence over paperWidth argument', () {
       final Printly printly = Printly.forTesting();
-
-      final Future<bool> result = printly.reconnectLastDevice();
-      await pumpEventQueue();
-      platform.events.add(
-        PrintlyConnectionEvent(
-          device: device,
-          state: ConnectionState.connected,
-        ),
+      final PrintJob job = printly.newJob(
+        paperWidth: PrintlyPaperWidth.mm58,
+        config: const PrintConfig(paperWidth: PrintlyPaperWidth.mm80),
       );
-      expect(await result, isTrue);
-      expect(platform.connectDevices, <PrintlyDevice>[device]);
-    });
 
-    test('a device connected in this session is not clobbered by the '
-        'stale persisted one when the store opens later', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{
-        _deviceKey: json.encode(
-          PrintlyDevice(
-            address: '11:22:33:44:55:66',
-            availableTransports: <ConnectionType>{ConnectionType.ble},
-            name: 'OLD',
-          ).toJson(),
-        ),
-      });
-      final Printly printly = Printly.forTesting();
-
-      await establish(printly);
-      await pumpEventQueue();
-
-      expect(printly.lastConnectedDevice, device);
-      expect(
-        printly.lastConnectedDevice!.availableTransports,
-        device.availableTransports,
-      );
-      await printly.loadLastConnectedDevice();
-      expect(printly.lastConnectedDevice, device);
-      expect(
-        printly.lastConnectedDevice!.availableTransports,
-        device.availableTransports,
-      );
-    });
-  });
-
-  group('auto-reconnect restore', () {
-    test('a persisted auto-reconnect flag re-arms the adapter listener on '
-        'the next launch (regression)', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{
-        _autoReconnectKey: true,
-        _deviceKey: json.encode(device.toJson()),
-      });
-      final Printly printly = Printly.forTesting();
-
-      // The documented restore path: just load the persisted device.
-      final PrintlyDevice? loaded = await printly.loadLastConnectedDevice();
-      expect(loaded, device);
-      expect(loaded!.availableTransports, device.availableTransports);
-      expect(printly.isAutoReconnectEnabled, isTrue);
-
-      // Adapter comes back — the restored flag must act on its own.
-      platform.adapter.add(BluetoothAdapterState.poweredOn);
-      await pumpEventQueue();
-      expect(platform.connectCalls, 1);
-
-      // Resolve the retry so no timer outlives the test.
-      platform.events.add(
-        PrintlyConnectionEvent(
-          device: device,
-          state: ConnectionState.connected,
-        ),
-      );
-      await pumpEventQueue();
-    });
-
-    test('a persisted false flag does not arm the listener', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{
-        _autoReconnectKey: false,
-        _deviceKey: json.encode(device.toJson()),
-      });
-      final Printly printly = Printly.forTesting();
-
-      await printly.loadLastConnectedDevice();
-      expect(printly.isAutoReconnectEnabled, isFalse);
-
-      platform.adapter.add(BluetoothAdapterState.poweredOn);
-      await pumpEventQueue();
-      expect(platform.connectCalls, 0);
+      expect(job.paperWidth, PrintlyPaperWidth.mm80);
     });
   });
 
@@ -334,15 +213,6 @@ void main() {
   });
 
   group('print() transport fallback', () {
-    late CapabilityProfile profile;
-
-    setUpAll(() async {
-      profile = await CapabilityProfile.load();
-    });
-
-    PrintJob job() =>
-        PrintJob.fromGenerator(generator: Generator(PaperSize.mm58, profile));
-
     test('a never-connected device resolves its transport via '
         'resolveTransport() instead of requiring a prior connect()', () async {
       final Printly printly = Printly.forTesting();
@@ -354,7 +224,7 @@ void main() {
       // inside resolveTransport and it takes the same "Android" branch
       // exercised directly in connection_controller_test.dart — classic
       // wins for a dual-mode device.
-      await printly.print(dualModeDevice, job());
+      await printly.print(dualModeDevice, printly.newJob());
 
       expect(platform.writeCalls, 1);
       expect(platform.lastWriteTransport, ConnectionType.classic);
@@ -426,7 +296,7 @@ void main() {
       expect(printly.activeDevice?.address, net.address);
       expect(printly.transportOf(net), ConnectionType.network);
 
-      final PrintJob job = await printly.newJob();
+      final PrintJob job = printly.newJob();
       job.text('hi');
       await printly.print(net, job);
       await Future<void>.delayed(const Duration(milliseconds: 50));

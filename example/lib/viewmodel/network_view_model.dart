@@ -31,11 +31,10 @@ class NetworkViewModel extends ChangeNotifier {
        _connectDevice = connectDevice ?? _defaultConnectDevice,
        _disconnectDevice = disconnectDevice ?? _defaultDisconnectDevice;
 
-  // Uses the SDK's built-in last-device store while v0.5.0 still carries
-  // shared_preferences; v1.0 replaces this with app-owned persistence.
-  static Future<PrintlyDevice?> _defaultLoadLastDevice() =>
-      // ignore: deprecated_member_use
-      Printly.instance.loadLastConnectedDevice();
+  // The example carries no persistence plugin of its own (recents stay
+  // in-session by default); an app with its own storage can pass a
+  // `loadLastDevice` callback.
+  static Future<PrintlyDevice?> _defaultLoadLastDevice() async => null;
 
   static Future<List<PrintlyDevice>> _defaultDiscoverPrinters({
     required int port,
@@ -89,10 +88,15 @@ class NetworkViewModel extends ChangeNotifier {
   bool _scanning = false;
   bool _started = false;
   bool _ticketMode = false;
+  bool _disposed = false;
   final List<String> _recents = <String>[];
   final List<PrintlyDevice> _discovered = <PrintlyDevice>[];
 
   StreamSubscription<ConnectionState>? _stateSub;
+
+  void _notifyIfAlive() {
+    if (!_disposed) notifyListeners();
+  }
 
   /// Host or IP the user typed. Trimmed on read.
   String get host => _host;
@@ -180,17 +184,17 @@ class NetworkViewModel extends ChangeNotifier {
   Future<void> restoreLastDevice() async {
     try {
       final PrintlyDevice? saved = await _loadLastDevice();
-      if (saved == null) return;
+      if (_disposed || saved == null) return;
       if (!saved.availableTransports.contains(ConnectionType.network)) return;
       _remember(saved.address);
       if (_host.isEmpty) {
         useRecent(saved.address);
       } else {
-        notifyListeners();
+        _notifyIfAlive();
       }
     } on Object {
       // Storage is best-effort (and unavailable in plain widget tests without
-      // a SharedPreferences mock).
+      // a storage mock).
     }
   }
 
@@ -198,12 +202,13 @@ class NetworkViewModel extends ChangeNotifier {
   /// [discovered]. When a single printer responds (or [host] is still empty),
   /// its address is filled into [host] and [port] automatically.
   Future<void> scanNetwork() async {
-    if (_busy) return;
+    if (_busy || _disposed) return;
     _busy = true;
     _scanning = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
       final List<PrintlyDevice> found = await _discoverPrinters(port: _port);
+      if (_disposed) return;
       _discovered
         ..clear()
         ..addAll(found);
@@ -219,11 +224,11 @@ class NetworkViewModel extends ChangeNotifier {
         }
       }
     } catch (error) {
-      _log.failure('network scan error → $error');
+      if (!_disposed) _log.failure('network scan error → $error');
     } finally {
       _scanning = false;
       _busy = false;
-      notifyListeners();
+      _notifyIfAlive();
     }
   }
 
@@ -261,8 +266,9 @@ class NetworkViewModel extends ChangeNotifier {
     _stateSub = Printly.instance.connectionStateOf(d).listen((
       ConnectionState s,
     ) {
+      if (_disposed) return;
       _state = s;
-      notifyListeners();
+      _notifyIfAlive();
     });
   }
 
@@ -278,15 +284,18 @@ class NetworkViewModel extends ChangeNotifier {
   /// ESC/POS bytes as garbage. The user confirms by picking it.
   Future<void> connect() async {
     final PrintlyDevice? d = device;
-    if (d == null || _busy) return;
+    if (d == null || _busy || _disposed) return;
     _busy = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
       await _connectDevice(d);
+      if (_disposed) return;
       _log.success('network connect → ${d.address}');
       _remember(d.address);
     } catch (error) {
+      if (_disposed) return;
       final int others = await _sweepAfterFailedConnect(d);
+      if (_disposed) return;
       final String hint = others > 0
           ? ' — $others other printer(s) on LAN; verify and pick one from '
                 'Discovered'
@@ -294,7 +303,7 @@ class NetworkViewModel extends ChangeNotifier {
       _log.failure('network connect error → $error$hint');
     } finally {
       _busy = false;
-      notifyListeners();
+      _notifyIfAlive();
     }
   }
 
@@ -303,9 +312,10 @@ class NetworkViewModel extends ChangeNotifier {
   /// failed sweep returns 0 and the connect error is reported on its own.
   Future<int> _sweepAfterFailedConnect(PrintlyDevice failed) async {
     _scanning = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
       final List<PrintlyDevice> found = await _discoverPrinters(port: _port);
+      if (_disposed) return 0;
       _discovered
         ..clear()
         ..addAll(found);
@@ -322,17 +332,17 @@ class NetworkViewModel extends ChangeNotifier {
   /// Closes the TCP connection to the current device.
   Future<void> disconnect() async {
     final PrintlyDevice? d = device;
-    if (d == null || _busy) return;
+    if (d == null || _busy || _disposed) return;
     _busy = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
       await _disconnectDevice(d);
-      _log.success('network disconnect → ${d.address}');
+      if (!_disposed) _log.success('network disconnect → ${d.address}');
     } catch (error) {
-      _log.failure('network disconnect error → $error');
+      if (!_disposed) _log.failure('network disconnect error → $error');
     } finally {
       _busy = false;
-      notifyListeners();
+      _notifyIfAlive();
     }
   }
 
@@ -356,7 +366,7 @@ class NetworkViewModel extends ChangeNotifier {
   /// [PrintJob.textRaster] renders through the engine and must be awaited — a
   /// raster receipt cannot be expressed as a template.
   Future<void> printTurkishRaster() => _send('turkish raster', () async {
-    final PrintJob job = await newJob(
+    final PrintJob job = newJob(
       PrintConfig(
         paperWidth: _settings.paperWidth,
         feedLines: 3,
@@ -390,10 +400,8 @@ class NetworkViewModel extends ChangeNotifier {
 
   /// A short receipt that ends in a cut — verifies the cutter, and on a
   /// printer without one shows up as roughly 25 mm of blank feed instead.
-  Future<void> printCutTest() => _send('cut', () async {
-    final PrintJob job = await newJob(
-      PrintConfig(paperWidth: _settings.paperWidth),
-    );
+  Future<void> printCutTest() => _send('cut', () {
+    final PrintJob job = newJob(PrintConfig(paperWidth: _settings.paperWidth));
     job
       ..text('cut test', align: PrintlyTextAlign.center)
       ..feed(2);
@@ -404,30 +412,26 @@ class NetworkViewModel extends ChangeNotifier {
     return job;
   });
 
-  Future<void> _run(String label, ReceiptTemplate template) =>
-      _send(label, () async {
-        final PrintJob job = await newJob(template.config);
-        template.build(job);
-        return job;
-      });
+  Future<void> _run(String label, ReceiptTemplate template) => _send(label, () {
+    final PrintJob job = newJob(template.config);
+    template.build(job);
+    return job;
+  });
 
   /// Creates the job every test prints through.
   ///
   /// In [ticketMode] it drops printly's automatic `GS V` cut, which ignores
   /// the notch (see [_totalCut]). It does not open the
   /// job with the align-to-print-head command; see [_alignToPrintHead].
-  Future<PrintJob> newJob(PrintConfig config) => Printly.instance.newJob(
+  PrintJob newJob(PrintConfig config) => Printly.instance.newJob(
     config: _ticketMode ? ticketJobConfig(config) : config,
   );
 
   /// Builds the job [alignTicket] sends: the align-to-print-head command on
   /// its own, with no cut and no trailing feed.
-  Future<PrintJob> alignTicketJob() async {
-    final PrintJob job = await Printly.instance.newJob(
-      config: ticketJobConfig(PrintConfig(paperWidth: _settings.paperWidth)),
-    );
-    return job..raw(_alignToPrintHead);
-  }
+  PrintJob alignTicketJob() => Printly.instance.newJob(
+    config: ticketJobConfig(PrintConfig(paperWidth: _settings.paperWidth)),
+  )..raw(_alignToPrintHead);
 
   /// Feeds the paper to the next ticket's top edge.
   ///
@@ -458,15 +462,16 @@ class NetworkViewModel extends ChangeNotifier {
   /// callback instead of being duplicated four times.
   Future<void> _send(
     String label,
-    Future<PrintJob> Function() buildJob, {
+    FutureOr<PrintJob> Function() buildJob, {
     bool cutOnNotch = true,
   }) async {
     final PrintlyDevice? d = device;
-    if (d == null || !canPrint) return;
+    if (d == null || !canPrint || _disposed) return;
     _busy = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
       final PrintJob job = await buildJob();
+      if (_disposed) return;
       if (_ticketMode && cutOnNotch) {
         // Order is Custom's, not ours: align to the cutter first, then cut.
         // Cutting without the alignment leaves the blade wherever the content
@@ -476,12 +481,12 @@ class NetworkViewModel extends ChangeNotifier {
           ..raw(_totalCut);
       }
       await Printly.instance.print(d, job);
-      _log.success('network print $label → ${d.address}');
+      if (!_disposed) _log.success('network print $label → ${d.address}');
     } catch (error) {
-      _log.failure('network print $label error → $error');
+      if (!_disposed) _log.failure('network print $label error → $error');
     } finally {
       _busy = false;
-      notifyListeners();
+      _notifyIfAlive();
     }
   }
 
@@ -494,6 +499,7 @@ class NetworkViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     unawaited(_stateSub?.cancel());
     super.dispose();
   }

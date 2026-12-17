@@ -8,7 +8,7 @@ import 'widgets/info_card.dart';
 
 /// Permissions, OS settings shortcuts and the paper-width selector that every
 /// print job on the Print tab reads.
-class SettingsTab extends StatelessWidget {
+class SettingsTab extends StatefulWidget {
   const SettingsTab({
     required this.settings,
     required this.bluetooth,
@@ -19,10 +19,37 @@ class SettingsTab extends StatelessWidget {
   final BluetoothViewModel bluetooth;
 
   @override
+  State<SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<SettingsTab> {
+  late Listenable _merged;
+
+  @override
+  void initState() {
+    super.initState();
+    _merged = Listenable.merge(<Listenable>[widget.settings, widget.bluetooth]);
+  }
+
+  @override
+  void didUpdateWidget(SettingsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.settings != widget.settings ||
+        oldWidget.bluetooth != widget.bluetooth) {
+      _merged = Listenable.merge(<Listenable>[
+        widget.settings,
+        widget.bluetooth,
+      ]);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final SettingsViewModel settings = widget.settings;
+    final BluetoothViewModel bluetooth = widget.bluetooth;
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[settings, bluetooth]),
+      listenable: _merged,
       builder: (BuildContext context, _) {
         return ListView(
           padding: const EdgeInsets.all(16),

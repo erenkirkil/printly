@@ -99,6 +99,15 @@ public class PrintlyPlugin: NSObject, FlutterPlugin {
             result(false)
         case WireCodes.Methods.openLocationSettings:
             result(false)
+        case WireCodes.Methods.checkPermissions:
+            // Class property on CBManager: reads TCC status without creating a
+            // CBCentralManager, so calling checkPermissions() never triggers
+            // the system Bluetooth permission dialog.
+            result(WireCodes.permissionCode(for: CBCentralManager.authorization))
+        case WireCodes.Methods.requestPermissions:
+            handleRequestPermissions(result: result)
+        case WireCodes.Methods.openAppSettings:
+            result(Self.openAppSettings())
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -229,11 +238,39 @@ public class PrintlyPlugin: NSObject, FlutterPlugin {
         result(true)
     }
 
+    private func handleRequestPermissions(result: @escaping FlutterResult) {
+        let current = CBCentralManager.authorization
+        if current != .notDetermined {
+            result(WireCodes.permissionCode(for: current))
+            return
+        }
+        // CoreBluetooth aborts the process if a CBCentralManager is created
+        // without NSBluetoothAlwaysUsageDescription in Info.plist; surface a
+        // typed PrintlyPermissionException instead of crashing the host app.
+        guard Bundle.main.object(
+            forInfoDictionaryKey: "NSBluetoothAlwaysUsageDescription"
+        ) != nil else {
+            result(FlutterError(
+                code: WireCodes.Reasons.permissionDenied,
+                message: "Missing NSBluetoothAlwaysUsageDescription in Info.plist",
+                details: nil
+            ))
+            return
+        }
+        central.requestAuthorization { code in
+            result(code)
+        }
+    }
+
     private static func openBluetoothSettings() -> Bool {
         // iOS has no public deep link to the Bluetooth pane — `App-Prefs:` is
         // a private scheme and an App Store guideline 2.5.1 rejection risk,
         // so the app's own settings page is the closest supported
         // destination. The Dart-side docs state this honestly.
+        return openAppSettings()
+    }
+
+    private static func openAppSettings() -> Bool {
         guard let settingsURL = URL(string: UIApplication.openSettingsURLString),
               UIApplication.shared.canOpenURL(settingsURL) else {
             return false

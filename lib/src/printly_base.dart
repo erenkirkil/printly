@@ -1,16 +1,12 @@
-import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:permission_handler/permission_handler.dart' as ph;
 
 import 'bluetooth/bluetooth_adapter_state.dart';
 import 'bluetooth/bluetooth_manager.dart';
 import 'bluetooth/connection_controller.dart';
-import 'bluetooth/last_device_store.dart';
 import 'bluetooth/scan_controller.dart';
 import 'bluetooth/scan_session.dart';
-import 'core/bluetooth_permission_set.dart';
 import 'core/connection_state.dart';
 import 'core/connection_type.dart';
 import 'core/printly_device.dart';
@@ -29,11 +25,7 @@ import 'print/printly_paper_width.dart';
 /// Classic, BLE, and Ethernet/Wi-Fi (TCP/9100) discovery, connection, and
 /// ESC/POS printing.
 class Printly {
-  Printly._() {
-    // Bound unconditionally so that a plain connect() persists the device
-    // even when no store-touching API was ever called first.
-    _bindActiveDeviceListener();
-  }
+  Printly._();
 
   /// Test-only constructor producing an isolated facade. Production code
   /// must use [instance]; each call creates fresh controllers bound to the
@@ -76,67 +68,8 @@ class Printly {
   /// [startScan] call site.
   Duration defaultScanTimeout = kDefaultScanTimeout;
 
-  Future<LastDeviceStore>? _storeFuture;
-  LastDeviceStore? _cachedStore;
-  PrintlyDevice? _cachedLastDevice;
-  bool _autoReconnectEnabled = false;
-  StreamSubscription<PrintlyDevice?>? _activeDeviceSub;
-  StreamSubscription<BluetoothAdapterState>? _autoReconnectAdapterSub;
-
-  Future<LastDeviceStore> _openStore() async {
-    final Future<LastDeviceStore> future = _storeFuture ??=
-        LastDeviceStore.open();
-    final LastDeviceStore store;
-    try {
-      store = await future;
-    } catch (_) {
-      // Evict the failed future so the next call retries instead of
-      // rethrowing the same stale error for the rest of the session.
-      if (identical(_storeFuture, future)) {
-        _storeFuture = null;
-      }
-      rethrow;
-    }
-    if (_cachedStore == null) {
-      _cachedStore = store;
-      // A device connected in this session is fresher than the persisted one.
-      _cachedLastDevice ??= store.readDevice();
-      _autoReconnectEnabled = store.readAutoReconnect();
-      if (_autoReconnectEnabled) {
-        // Restoring the flag alone is not enough — without the adapter
-        // subscription the persisted preference would never act.
-        _armAutoReconnect();
-      }
-    }
-    return store;
-  }
-
-  void _bindActiveDeviceListener() {
-    _activeDeviceSub ??= _connection.activeDeviceStream.listen((
-      PrintlyDevice? device,
-    ) async {
-      if (device == null) return;
-      _cachedLastDevice = device;
-      try {
-        final LastDeviceStore store = await _openStore();
-        await store.writeDevice(device);
-      } catch (_) {
-        // Persistence is best-effort: a storage failure must never surface
-        // as an unhandled async error out of a successful connect.
-      }
-    });
-  }
-
-  void _armAutoReconnect() {
-    _autoReconnectAdapterSub ??= _bluetooth.stream.listen(
-      _onAdapterStateChangedForReconnect,
-    );
-  }
-
-  /// Returns the underlying native platform version string.
-  ///
-  /// Intended as a smoke test during early development. Will be replaced
-  /// by real capability queries in later sprints.
+  /// Returns the underlying native platform version string (for example,
+  /// `"Android 14"` or `"iOS 18.0"`), useful for diagnostics and smoke checks.
   Future<String?> getPlatformVersion() {
     return PrintlyPlatform.instance.getPlatformVersion();
   }
@@ -167,52 +100,40 @@ class Printly {
   /// first event arrives.
   bool get isBluetoothAvailable => _bluetooth.isBluetoothAvailable;
 
-  Future<List<ph.Permission>> _requiredPermissions() async {
-    if (!Platform.isAndroid) {
-      return requiredBluetoothPermissions(isAndroid: false, sdkInt: 0);
-    }
-    final int sdkInt = await PrintlyPlatform.instance.getAndroidSdkInt();
-    return requiredBluetoothPermissions(isAndroid: true, sdkInt: sdkInt);
-  }
-
   /// Returns the current permission status **without prompting the user**.
   ///
-  /// Evaluates exactly the same permission set as [requestPermissions]
-  /// (chosen by platform and Android API level) and aggregates to the worst
-  /// status. Use it to gate UI before deciding whether to show a rationale
-  /// or call [requestPermissions] — calling this can never pop a system
-  /// dialog. On iOS the status is read from
-  /// `CBCentralManager.authorization` (a class property), so no central
-  /// manager is created and the system Bluetooth prompt is not triggered.
-  Future<PrintlyPermissionStatus> checkPermissions() async {
-    final List<ph.Permission> required = await _requiredPermissions();
-    final List<PrintlyPermissionStatus> statuses = <PrintlyPermissionStatus>[];
-    for (final ph.Permission permission in required) {
-      statuses.add(_toPrintlyStatus(await permission.status));
-    }
-    return _aggregateStatus(statuses);
+  /// Evaluates the exact same permission set as [requestPermissions] (chosen
+  /// natively by platform and Android API level) and aggregates to the worst
+  /// status. Use it to gate UI before deciding whether to show a rationale or
+  /// call [requestPermissions] — calling this never displays a system dialog.
+  /// On iOS the status is read from `CBCentralManager.authorization` (a class
+  /// property), so no central manager is instantiated and the system Bluetooth
+  /// prompt is not triggered.
+  Future<PrintlyPermissionStatus> checkPermissions() {
+    return PrintlyPlatform.instance.checkPermissions();
   }
 
   /// Requests the runtime permissions required to use Bluetooth on the
   /// current platform.
   ///
-  /// On Android 12+ (API 31+) this asks only for `BLUETOOTH_SCAN` and
-  /// `BLUETOOTH_CONNECT`; on Android 11 and earlier it asks for `BLUETOOTH`
-  /// and `ACCESS_FINE_LOCATION`. Requesting the legacy/location permissions on
-  /// Android 12+ would report `denied` (they are capped at `maxSdkVersion=30`
-  /// in the manifest) and wrongly poison the aggregate, so the request set is
-  /// chosen by the device API level. On iOS it returns the current Bluetooth
-  /// authorisation status — the actual prompt is triggered the first time a
-  /// consumer subscribes to [adapterState].
+  /// On Android 12+ (API 31+) this requests `BLUETOOTH_SCAN` and
+  /// `BLUETOOTH_CONNECT`; on Android 11 and earlier it requests
+  /// `ACCESS_FINE_LOCATION` (and checks `BLUETOOTH`). Requesting the legacy or
+  /// location permissions on Android 12+ would report `denied` (they are capped
+  /// at `maxSdkVersion=30` in the manifest) and wrongly poison the aggregate,
+  /// so the native handler picks the set by `Build.VERSION.SDK_INT`.
   ///
-  /// Returns the aggregate worst status across the requested permissions
-  /// (e.g. if one is `permanentlyDenied` the overall result is
+  /// On iOS, when `CBCentralManager.authorization` is `.notDetermined`, this
+  /// triggers the system Bluetooth permission prompt through the shared
+  /// `CBCentralManager` and resolves once the user responds (`granted` or
+  /// `permanentlyDenied`). Requires `NSBluetoothAlwaysUsageDescription` in
+  /// `Info.plist`; no `Podfile` preprocessor macros are needed.
+  ///
+  /// Returns the aggregate worst status across the required permissions (for
+  /// example, if one is `permanentlyDenied` the overall result is
   /// `permanentlyDenied`).
-  Future<PrintlyPermissionStatus> requestPermissions() async {
-    final List<ph.Permission> required = await _requiredPermissions();
-    final Map<ph.Permission, ph.PermissionStatus> results = await required
-        .request();
-    return _aggregateStatus(results.values.map(_toPrintlyStatus));
+  Future<PrintlyPermissionStatus> requestPermissions() {
+    return PrintlyPlatform.instance.requestPermissions();
   }
 
   /// Opens the system Bluetooth settings page.
@@ -319,9 +240,10 @@ class Printly {
   }
 
   /// Opens this application's system settings page so the user can review
-  /// or change granted permissions. Delegates to
-  /// [ph.openAppSettings].
-  Future<bool> openAppSettings() => ph.openAppSettings();
+  /// or change granted permissions.
+  Future<bool> openAppSettings() {
+    return PrintlyPlatform.instance.openAppSettings();
+  }
 
   /// Starts a device scan across the requested transport [types]. [timeout]
   /// defaults to [defaultScanTimeout] ([kDefaultScanTimeout] unless
@@ -539,10 +461,10 @@ class Printly {
 
   /// Creates a new [PrintJob] for the given paper width.
   ///
-  /// Loads (and caches) the ESC/POS capability profile, so the first call may
-  /// await a one-time asset read. When [config] is supplied its
-  /// [PrintConfig.paperWidth] takes precedence over the [paperWidth] argument.
-  Future<PrintJob> newJob({
+  /// Synchronous and pure-Dart — requires no asset or platform-channel read.
+  /// When [config] is supplied its [PrintConfig.paperWidth] takes precedence
+  /// over the [paperWidth] argument.
+  PrintJob newJob({
     PrintlyPaperWidth paperWidth = PrintlyPaperWidth.mm58,
     PrintConfig? config,
   }) => PrintJob.create(paperWidth: paperWidth, config: config);
@@ -580,154 +502,5 @@ class Printly {
       transport: transport,
       bytes: job.build(),
     );
-  }
-
-  /// Loads the last persisted device and auto-reconnect flag, caches them
-  /// in-memory, and returns the device (or `null`).
-  ///
-  /// Safe to call multiple times — subsequent calls are cheap and return
-  /// the cached value without hitting the storage backend.
-  @Deprecated(
-    'Will be removed in v1.0.0 along with the shared_preferences dependency. Persist the address and transport with your own storage and reconstruct the device via the public PrintlyDevice constructor — see the README section "Connecting without scanning".',
-  )
-  Future<PrintlyDevice?> loadLastConnectedDevice() async {
-    await _openStore();
-    return _cachedLastDevice;
-  }
-
-  /// Synchronously returns the in-memory cached last-connected device.
-  /// Returns `null` until [loadLastConnectedDevice], [reconnectLastDevice],
-  /// [enableAutoReconnect], or a successful [connect] has populated the
-  /// cache.
-  @Deprecated(
-    'Will be removed in v1.0.0 along with the shared_preferences dependency. Persist the address and transport with your own storage and reconstruct the device via the public PrintlyDevice constructor — see the README section "Connecting without scanning".',
-  )
-  PrintlyDevice? get lastConnectedDevice => _cachedLastDevice;
-
-  /// Clears the persisted last-connected device and any cached value.
-  @Deprecated(
-    'Will be removed in v1.0.0 along with the shared_preferences dependency. Persist the address and transport with your own storage and reconstruct the device via the public PrintlyDevice constructor — see the README section "Connecting without scanning".',
-  )
-  Future<void> forgetLastConnectedDevice() async {
-    final LastDeviceStore store = await _openStore();
-    _cachedLastDevice = null;
-    await store.writeDevice(null);
-  }
-
-  /// Reconnects to the last persisted device. Returns `false` if no device
-  /// has ever been remembered.
-  @Deprecated(
-    'Will be removed in v1.0.0 along with the shared_preferences dependency. Persist the address and transport with your own storage and reconstruct the device via the public PrintlyDevice constructor — see the README section "Connecting without scanning".',
-  )
-  Future<bool> reconnectLastDevice({
-    Duration timeout = kDefaultConnectTimeout,
-  }) async {
-    await _openStore();
-    final PrintlyDevice? device = _cachedLastDevice;
-    if (device == null) return false;
-    await _connection.connect(device, timeout: timeout);
-    return true;
-  }
-
-  /// Enables or disables opt-in auto-reconnect.
-  ///
-  /// When enabled, the SDK listens to the adapter state and retries the
-  /// persisted device once whenever the adapter transitions to
-  /// [BluetoothAdapterState.poweredOn]. When [persist] is true the flag is
-  /// stored in [SharedPreferences] and restored on the next app launch.
-  @Deprecated(
-    'Will be removed in v1.0.0 along with the shared_preferences dependency. Persist the address and transport with your own storage and reconstruct the device via the public PrintlyDevice constructor — see the README section "Connecting without scanning".',
-  )
-  Future<void> enableAutoReconnect({
-    required bool enabled,
-    bool persist = true,
-  }) async {
-    final LastDeviceStore store = await _openStore();
-    _autoReconnectEnabled = enabled;
-    if (persist) {
-      await store.writeAutoReconnect(enabled: enabled);
-    }
-    if (enabled) {
-      _armAutoReconnect();
-    } else {
-      await _autoReconnectAdapterSub?.cancel();
-      _autoReconnectAdapterSub = null;
-    }
-  }
-
-  /// Whether auto-reconnect is currently enabled. Reflects the persisted
-  /// value once [loadLastConnectedDevice] or [enableAutoReconnect] has been
-  /// called; otherwise defaults to `false`.
-  @Deprecated(
-    'Will be removed in v1.0.0 along with the shared_preferences dependency. Persist the address and transport with your own storage and reconstruct the device via the public PrintlyDevice constructor — see the README section "Connecting without scanning".',
-  )
-  bool get isAutoReconnectEnabled => _autoReconnectEnabled;
-
-  void _onAdapterStateChangedForReconnect(BluetoothAdapterState state) {
-    if (!_autoReconnectEnabled) return;
-    if (state != BluetoothAdapterState.poweredOn) return;
-    final PrintlyDevice? device = _cachedLastDevice;
-    if (device == null) return;
-    if (_connection.stateOf(device) == ConnectionState.connected) return;
-    // Reconnect passes the remembered transport so an explicit BLE choice on a
-    // dual-mode radio survives an adapter power-cycle instead of silently
-    // reverting to the platform default.
-    unawaited(
-      _connection
-          .connect(device, transport: _connection.transportOf(device))
-          .catchError((_) {}),
-    );
-  }
-
-  /// Maps `permission_handler`'s status into printly's own enum so the
-  /// third-party type never leaks into the public API surface.
-  static PrintlyPermissionStatus _toPrintlyStatus(ph.PermissionStatus status) {
-    switch (status) {
-      case ph.PermissionStatus.granted:
-        return PrintlyPermissionStatus.granted;
-      case ph.PermissionStatus.denied:
-        return PrintlyPermissionStatus.denied;
-      case ph.PermissionStatus.permanentlyDenied:
-        return PrintlyPermissionStatus.permanentlyDenied;
-      case ph.PermissionStatus.restricted:
-        return PrintlyPermissionStatus.restricted;
-      case ph.PermissionStatus.limited:
-        return PrintlyPermissionStatus.limited;
-      case ph.PermissionStatus.provisional:
-        return PrintlyPermissionStatus.provisional;
-    }
-  }
-
-  static PrintlyPermissionStatus _aggregateStatus(
-    Iterable<PrintlyPermissionStatus> statuses,
-  ) {
-    if (statuses.isEmpty) {
-      return PrintlyPermissionStatus.denied;
-    }
-    return statuses.reduce(_worse);
-  }
-
-  static PrintlyPermissionStatus _worse(
-    PrintlyPermissionStatus a,
-    PrintlyPermissionStatus b,
-  ) {
-    return _severity(a) >= _severity(b) ? a : b;
-  }
-
-  static int _severity(PrintlyPermissionStatus status) {
-    switch (status) {
-      case PrintlyPermissionStatus.permanentlyDenied:
-        return 4;
-      case PrintlyPermissionStatus.restricted:
-        return 3;
-      case PrintlyPermissionStatus.denied:
-        return 2;
-      case PrintlyPermissionStatus.provisional:
-        return 1;
-      case PrintlyPermissionStatus.limited:
-        return 1;
-      case PrintlyPermissionStatus.granted:
-        return 0;
-    }
   }
 }
