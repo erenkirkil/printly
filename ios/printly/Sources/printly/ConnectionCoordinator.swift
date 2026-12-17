@@ -105,9 +105,9 @@ final class ConnectionCoordinator {
 
         // Routed through the poweredOn queue: the manager is `.unknown`
         // right after lazy creation, so a synchronous state guard would
-        // deterministically fail a cold-start connect (the documented
-        // `reconnectLastDevice()` flow). Terminal non-on states map to the
-        // shared reason vocabulary.
+        // deterministically fail a cold-start connect (for example,
+        // reconnecting a persisted device UUID at app launch). Terminal non-on
+        // states map to the shared reason vocabulary.
         central.onPoweredOn { [weak self] outcome in
             guard let self = self else { return }
             if case .failure(let error) = outcome {

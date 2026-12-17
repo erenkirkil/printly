@@ -14,17 +14,25 @@ import 'settings_view_model.dart';
 /// widget's `State` and this class can be exercised without any widget
 /// machinery.
 class PrintViewModel extends ChangeNotifier {
-  PrintViewModel({required this._log, required this._settings});
+  PrintViewModel({required this._log, required this._settings, this._printly});
 
   final ActionLogViewModel _log;
   final SettingsViewModel _settings;
+  final Printly? _printly;
+
+  Printly get _sdk => _printly ?? Printly.instance;
 
   PrintlyBarcodeType _barcodeType = PrintlyBarcodeType.code128;
   PrintlyQrErrorLevel _qrErrorLevel = PrintlyQrErrorLevel.medium;
   PrintlyDevice? _activeDevice;
   bool _busy = false;
+  bool _disposed = false;
 
   StreamSubscription<PrintlyDevice?>? _activeDeviceSub;
+
+  void _notifyIfAlive() {
+    if (!_disposed) notifyListeners();
+  }
 
   PrintlyBarcodeType get barcodeType => _barcodeType;
   PrintlyQrErrorLevel get qrErrorLevel => _qrErrorLevel;
@@ -47,11 +55,10 @@ class PrintViewModel extends ChangeNotifier {
   }
 
   void start() {
-    _activeDeviceSub = Printly.instance.activeDeviceStream.listen((
-      PrintlyDevice? device,
-    ) {
+    _activeDeviceSub = _sdk.activeDeviceStream.listen((PrintlyDevice? device) {
+      if (_disposed) return;
       _activeDevice = device;
-      notifyListeners();
+      _notifyIfAlive();
     });
   }
 
@@ -110,32 +117,32 @@ class PrintViewModel extends ChangeNotifier {
     final PrintlyDevice? device = _activeDevice;
     if (device == null || _busy) return;
     _busy = true;
-    notifyListeners();
+    _notifyIfAlive();
     try {
-      final PrintJob job = await Printly.instance.newJob(
-        config: template.config,
-      );
+      final PrintJob job = _sdk.newJob(config: template.config);
       template.build(job);
       final int bytes = job.build().length;
 
       final Stopwatch watch = Stopwatch()..start();
-      await Printly.instance.print(device, job);
+      await _sdk.print(device, job);
       watch.stop();
+      if (_disposed) return;
 
       final String suffix =
           '$bytes B in ${watch.elapsedMilliseconds} ms'
           '${detail == null ? '' : ' · $detail'}';
       _log.success('$label → ok · $suffix');
     } catch (error) {
-      _log.failure('$label error → $error');
+      if (!_disposed) _log.failure('$label error → $error');
     } finally {
       _busy = false;
-      notifyListeners();
+      _notifyIfAlive();
     }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     unawaited(_activeDeviceSub?.cancel());
     super.dispose();
   }

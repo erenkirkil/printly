@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:printly/printly.dart';
 
@@ -40,23 +39,8 @@ const List<int> kAlignCentre = <int>[0x1B, 0x61, 0x31];
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late CapabilityProfile profile;
-
-  setUpAll(() async {
-    profile = await CapabilityProfile.load();
-  });
-
-  PrintJob job({PrintConfig config = const PrintConfig()}) {
-    return PrintJob.fromGenerator(
-      generator: Generator(
-        config.paperWidth == PrintlyPaperWidth.mm80
-            ? PaperSize.mm80
-            : PaperSize.mm58,
-        profile,
-      ),
-      config: config,
-    );
-  }
+  PrintJob job({PrintConfig config = const PrintConfig()}) =>
+      PrintJob.create(config: config);
 
   /// A solid black bitmap — every bit set, so band boundaries are easy to spot.
   PrintlyBitmap black({int width = 384, required int height}) {

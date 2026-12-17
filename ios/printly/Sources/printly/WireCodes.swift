@@ -24,6 +24,12 @@ enum WireCodes {
     static let adapterUnauthorized = 3
     static let adapterPoweredOff = 4
     static let adapterPoweredOn = 5
+
+    // PrintlyPermissionStatus
+    static let permGranted = 0
+    static let permDenied = 1
+    static let permPermanentlyDenied = 2
+    static let permRestricted = 3
 }
 
 extension WireCodes {
@@ -36,6 +42,16 @@ extension WireCodes {
         case .resetting: return adapterResetting
         case .unknown: return adapterUnknown
         @unknown default: return adapterUnknown
+        }
+    }
+
+    static func permissionCode(for authorization: CBManagerAuthorization) -> Int {
+        switch authorization {
+        case .allowedAlways: return permGranted
+        case .restricted: return permRestricted
+        case .denied: return permPermanentlyDenied
+        case .notDetermined: return permDenied
+        @unknown default: return permDenied
         }
     }
 }
@@ -57,7 +73,6 @@ extension WireCodes {
     /// Method-channel method names.
     enum Methods {
         static let getPlatformVersion = "getPlatformVersion"
-        static let getAndroidSdkInt = "getAndroidSdkInt"
         static let openBluetoothSettings = "openBluetoothSettings"
         static let requestEnableBluetooth = "requestEnableBluetooth"
         static let startScan = "startScan"
@@ -68,6 +83,9 @@ extension WireCodes {
         static let isLocationServiceEnabled = "isLocationServiceEnabled"
         static let isLocationRequired = "isLocationRequired"
         static let openLocationSettings = "openLocationSettings"
+        static let checkPermissions = "checkPermissions"
+        static let requestPermissions = "requestPermissions"
+        static let openAppSettings = "openAppSettings"
     }
 
     /// Payload keys used in method arguments and event maps.

@@ -58,8 +58,10 @@ abstract final class ReceiptTemplates {
   /// that page. Whichever side renders correctly identifies the printer's
   /// Turkish page and encoding in a single print.
   ///
-  /// Each row is preceded by `FS .` (cancel-kanji) so high bytes are treated as
-  /// single-byte glyphs — exactly what the real text path does.
+  /// Each row is preceded by `FS .` (cancel-kanji) so high bytes stay
+  /// single-byte glyphs even if one of the swept `ESC t` pages implicitly
+  /// activates multibyte mode (regular jobs emit `FS .` once in the `ESC @`
+  /// job header).
   ///
   /// Read the row where one side shows `ğĞşŞıİ` correctly: the number is the
   /// `ESC t` page; the left group means CP857, the right group means W1254.

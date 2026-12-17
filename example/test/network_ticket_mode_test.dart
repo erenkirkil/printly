@@ -32,31 +32,28 @@ void main() {
     expect(ticket.charset, source.charset);
   });
 
-  test(
-    'a ticket-mode job ends exactly on the cut — nothing after ESC i',
-    () async {
-      final ReceiptTemplate template = ReceiptTemplates.layout(
-        PrintlyPaperWidth.mm58,
-      );
-      final PrintJob job = await Printly.instance.newJob(
-        config: NetworkViewModel.ticketJobConfig(template.config),
-      );
-      template.build(job);
-      job
-        ..raw(alignToCutter)
-        ..raw(totalCut);
+  test('a ticket-mode job ends exactly on the cut — nothing after ESC i', () {
+    final ReceiptTemplate template = ReceiptTemplates.layout(
+      PrintlyPaperWidth.mm58,
+    );
+    final PrintJob job = Printly.instance.newJob(
+      config: NetworkViewModel.ticketJobConfig(template.config),
+    );
+    template.build(job);
+    job
+      ..raw(alignToCutter)
+      ..raw(totalCut);
 
-      final Uint8List bytes = job.build();
-      final List<int> tail = bytes.sublist(bytes.length - 4);
-      expect(
-        tail,
-        <int>[...alignToCutter, ...totalCut],
-        reason:
-            'bytes after the cut feed paper past the notch and produce a '
-            'blank ticket on the next job',
-      );
-    },
-  );
+    final Uint8List bytes = job.build();
+    final List<int> tail = bytes.sublist(bytes.length - 4);
+    expect(
+      tail,
+      <int>[...alignToCutter, ...totalCut],
+      reason:
+          'bytes after the cut feed paper past the notch and produce a '
+          'blank ticket on the next job',
+    );
+  });
 
   // The TK180 aligns the paper to the notch by itself when stock is loaded,
   // and `ESC i` retracts it to the next ticket's top edge after every cut.
@@ -75,8 +72,8 @@ void main() {
 
     tearDown(() => vm.dispose());
 
-    test('the first ticket-mode job does not open with GS F6', () async {
-      final PrintJob job = await vm.newJob(
+    test('the first ticket-mode job does not open with GS F6', () {
+      final PrintJob job = vm.newJob(
         PrintConfig(paperWidth: PrintlyPaperWidth.mm58),
       );
       expect(
@@ -88,19 +85,16 @@ void main() {
       );
     });
 
-    test(
-      'the manual align job is GS F6 alone — no cut or feed after it',
-      () async {
-        final PrintJob job = await vm.alignTicketJob();
-        final Uint8List bytes = job.build();
-        expect(bytes.sublist(bytes.length - 2), alignToPrintHead);
-        expect(
-          _containsSequence(bytes, totalCut),
-          isFalse,
-          reason: 'aligning must not cut; the paper is not printed yet',
-        );
-      },
-    );
+    test('the manual align job is GS F6 alone — no cut or feed after it', () {
+      final PrintJob job = vm.alignTicketJob();
+      final Uint8List bytes = job.build();
+      expect(bytes.sublist(bytes.length - 2), alignToPrintHead);
+      expect(
+        _containsSequence(bytes, totalCut),
+        isFalse,
+        reason: 'aligning must not cut; the paper is not printed yet',
+      );
+    });
   });
 }
 

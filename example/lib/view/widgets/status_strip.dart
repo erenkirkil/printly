@@ -18,6 +18,8 @@ class StatusStrip extends StatelessWidget {
     required this.log,
     required this.history,
     required this.onClear,
+    this.listenable,
+    this.historyBuilder,
     super.key,
   });
 
@@ -29,6 +31,11 @@ class StatusStrip extends StatelessWidget {
 
   /// Invoked when the tester chooses "Clear" in the history sheet.
   final VoidCallback onClear;
+
+  /// Optional live listenable + [historyBuilder] so an already-open history
+  /// sheet updates immediately when entries are added or cleared.
+  final Listenable? listenable;
+  final List<ActionLog> Function()? historyBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -75,10 +82,19 @@ class StatusStrip extends StatelessWidget {
   }
 
   void _showHistorySheet(BuildContext context) {
+    final Listenable? liveListenable = listenable;
+    final List<ActionLog> Function()? liveHistory = historyBuilder;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (BuildContext sheetContext) {
+        if (liveListenable != null && liveHistory != null) {
+          return ListenableBuilder(
+            listenable: liveListenable,
+            builder: (BuildContext context, _) =>
+                _ActionLogSheet(history: liveHistory(), onClear: onClear),
+          );
+        }
         return _ActionLogSheet(history: history, onClear: onClear);
       },
     );

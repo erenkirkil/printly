@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
-import 'package:rxdart/rxdart.dart';
-
 import '../core/connection_event.dart';
 import '../core/connection_state.dart';
 import '../core/connection_type.dart';
 import '../core/printly_device.dart';
 import '../core/printly_exception.dart';
 import '../platform/printly_platform_interface.dart';
+import 'value_stream_subject.dart';
 
 /// Default timeout handed to [ConnectionController.connect] when the caller
 /// does not provide one. Classic RFCOMM typically takes ~1–3 s; BLE GATT
@@ -64,8 +63,8 @@ class ConnectionController {
 
   final PrintlyPlatform _platform;
 
-  final Map<String, BehaviorSubject<ConnectionState>> _states =
-      <String, BehaviorSubject<ConnectionState>>{};
+  final Map<String, ValueStreamSubject<ConnectionState>> _states =
+      <String, ValueStreamSubject<ConnectionState>>{};
   final Map<String, PrintlyDevice> _knownDevices = <String, PrintlyDevice>{};
   final Map<String, String?> _lastFailureReasons = <String, String?>{};
   final Map<String, ConnectionType> _transports = <String, ConnectionType>{};
@@ -74,8 +73,8 @@ class ConnectionController {
   final Map<String, Future<void>> _pendingDisconnects =
       <String, Future<void>>{};
 
-  final BehaviorSubject<PrintlyDevice?> _activeDeviceSubject =
-      BehaviorSubject<PrintlyDevice?>.seeded(null);
+  final ValueStreamSubject<PrintlyDevice?> _activeDeviceSubject =
+      ValueStreamSubject<PrintlyDevice?>.seeded(null);
 
   StreamSubscription<PrintlyConnectionEvent>? _eventsSubscription;
   bool _disposed = false;
@@ -451,11 +450,12 @@ class ConnectionController {
     }
   }
 
-  BehaviorSubject<ConnectionState> _subjectFor(PrintlyDevice device) {
+  ValueStreamSubject<ConnectionState> _subjectFor(PrintlyDevice device) {
     return _states.putIfAbsent(
       device.dedupKey,
-      () =>
-          BehaviorSubject<ConnectionState>.seeded(ConnectionState.disconnected),
+      () => ValueStreamSubject<ConnectionState>.seeded(
+        ConnectionState.disconnected,
+      ),
     );
   }
 
@@ -477,7 +477,7 @@ class ConnectionController {
     }
     _pendingConnects.clear();
     await _activeDeviceSubject.close();
-    for (final BehaviorSubject<ConnectionState> subject in _states.values) {
+    for (final ValueStreamSubject<ConnectionState> subject in _states.values) {
       await subject.close();
     }
     _states.clear();

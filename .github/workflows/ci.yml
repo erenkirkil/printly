@@ -9,6 +9,11 @@ on:
     branches: [main, test]
   pull_request:
     branches: [main, test]
+  schedule:
+    # Monthly ecosystem drift check against current stable Flutter/Xcode/AGP
+    # so toolchain regressions surface even when no issues are filed.
+    - cron: "0 8 1 * *"
+  workflow_dispatch:
 
 jobs:
   analyze-and-test:
@@ -91,6 +96,10 @@ jobs:
       - name: Build example APK
         run: flutter build apk --debug
         working-directory: example
+
+      - name: Run Android Kotlin unit tests
+        run: ./gradlew :printly:testDebugUnitTest
+        working-directory: example/android
 
   build-ios:
     name: Build iOS (compiles plugin Swift)

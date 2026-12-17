@@ -32,8 +32,6 @@ void main() {
           switch (call.method) {
             case 'getPlatformVersion':
               return '42';
-            case 'getAndroidSdkInt':
-              return 31;
             case 'openBluetoothSettings':
               return true;
             case 'requestEnableBluetooth':
@@ -69,11 +67,6 @@ void main() {
   test('openBluetoothSettings delegates and unwraps the boolean', () async {
     expect(await platform.openBluetoothSettings(), isTrue);
     expect(invokedMethod, 'openBluetoothSettings');
-  });
-
-  test('getAndroidSdkInt delegates and unwraps the int', () async {
-    expect(await platform.getAndroidSdkInt(), 31);
-    expect(invokedMethod, 'getAndroidSdkInt');
   });
 
   test(
@@ -450,15 +443,11 @@ void main() {
       );
     });
 
-    test('getPlatformVersion, getAndroidSdkInt, and openBluetoothSettings '
-        'never leak a raw PlatformException', () async {
+    test('getPlatformVersion and openBluetoothSettings never leak a raw '
+        'PlatformException', () async {
       throwOnInvoke('channel_error', 'permission_denied');
       await expectLater(
         platform.getPlatformVersion(),
-        throwsA(isA<PrintlyPermissionException>()),
-      );
-      await expectLater(
-        platform.getAndroidSdkInt(),
         throwsA(isA<PrintlyPermissionException>()),
       );
       await expectLater(

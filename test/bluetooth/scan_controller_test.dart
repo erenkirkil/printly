@@ -1023,4 +1023,35 @@ void main() {
       );
     });
   });
+
+  group('dispose while operations are in flight', () {
+    test(
+      'dispose() while stopScan() is in flight does not throw StateError',
+      () async {
+        await controller.startScan();
+        platform.stopCompleter = Completer<void>();
+
+        final Future<void> stopping = controller.stopScan();
+        await pumpEventQueue();
+        await controller.dispose();
+
+        platform.stopCompleter!.complete();
+        await stopping;
+      },
+    );
+
+    test('dispose() while a failing startScan() is in flight rethrows the '
+        'platform error, not StateError', () async {
+      platform.startCompleter = Completer<void>();
+      final Future<void> starting = controller.startScan();
+      await pumpEventQueue();
+
+      await controller.dispose();
+      platform.startCompleter!.completeError(
+        const PrintlyScanException(PrintlyErrorCode.scanFailed, 'boom'),
+      );
+
+      await expectLater(starting, throwsA(isA<PrintlyScanException>()));
+    });
+  });
 }

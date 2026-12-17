@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart' show PlatformException;
-import 'package:rxdart/rxdart.dart';
 
 import '../core/connection_type.dart';
 import '../core/printly_device.dart';
 import '../core/printly_exception.dart';
 import '../platform/printly_platform_interface.dart';
+import 'value_stream_subject.dart';
 
 /// Default timeout for [ScanController.startScan] when the caller does not
 /// provide one. A powered, in-range thermal printer answers within the
@@ -107,13 +107,12 @@ class ScanController {
   final PrintlyPlatform _platform;
   final Duration _emitInterval;
 
-  final BehaviorSubject<List<PrintlyDevice>> _devicesSubject =
-      BehaviorSubject<List<PrintlyDevice>>.seeded(const <PrintlyDevice>[]);
-  final BehaviorSubject<bool> _isScanningSubject = BehaviorSubject<bool>.seeded(
-    false,
-  );
-  final PublishSubject<PrintlyException> _scanErrorsSubject =
-      PublishSubject<PrintlyException>();
+  final ValueStreamSubject<List<PrintlyDevice>> _devicesSubject =
+      ValueStreamSubject<List<PrintlyDevice>>.seeded(const <PrintlyDevice>[]);
+  final ValueStreamSubject<bool> _isScanningSubject =
+      ValueStreamSubject<bool>.seeded(false);
+  final StreamController<PrintlyException> _scanErrorsSubject =
+      StreamController<PrintlyException>.broadcast();
 
   final Map<String, PrintlyDevice> _dedup = <String, PrintlyDevice>{};
 
@@ -339,7 +338,9 @@ class ScanController {
       _timeoutTimer?.cancel();
       _timeoutTimer = Timer(timeout, _onScanWindowElapsed);
     } catch (_) {
-      _isScanningSubject.add(false);
+      if (!_disposed) {
+        _isScanningSubject.add(false);
+      }
       _timeoutTimer?.cancel();
       _timeoutTimer = null;
       rethrow;
@@ -453,8 +454,8 @@ class ScanController {
       _emitTimer = null;
       if (!_disposed) {
         _devicesSubject.add(List<PrintlyDevice>.unmodifiable(_dedup.values));
+        _isScanningSubject.add(false);
       }
-      _isScanningSubject.add(false);
       _pendingStop = null;
     }
   }

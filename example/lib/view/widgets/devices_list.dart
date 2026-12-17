@@ -10,6 +10,8 @@ class DevicesList extends StatelessWidget {
     required this.devices,
     required this.activeDevice,
     required this.scanning,
+    required this.connectionStateOf,
+    required this.connectionStateSnapshotOf,
     required this.onConnect,
     required this.onDisconnect,
     super.key,
@@ -18,6 +20,10 @@ class DevicesList extends StatelessWidget {
   final List<PrintlyDevice> devices;
   final PrintlyDevice? activeDevice;
   final bool scanning;
+  final Stream<ConnectionState> Function(PrintlyDevice device)
+  connectionStateOf;
+  final ConnectionState Function(PrintlyDevice device)
+  connectionStateSnapshotOf;
   final ValueChanged<PrintlyDevice> onConnect;
   final ValueChanged<PrintlyDevice> onDisconnect;
 
@@ -63,6 +69,8 @@ class DevicesList extends StatelessWidget {
               return DeviceTile(
                 device: device,
                 isActive: activeDevice?.dedupKey == device.dedupKey,
+                connectionStateStream: connectionStateOf(device),
+                initialConnectionState: connectionStateSnapshotOf(device),
                 onConnect: () => onConnect(device),
                 onDisconnect: () => onDisconnect(device),
               );

@@ -3,6 +3,7 @@ package com.erenkirkil.printly
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
@@ -10,6 +11,7 @@ import com.erenkirkil.printly.adapter.AdapterStateStreamHandler
 import com.erenkirkil.printly.connection.ConnectionCoordinator
 import com.erenkirkil.printly.connection.ConnectionEventsStreamHandler
 import com.erenkirkil.printly.scan.ScanResultsStreamHandler
+import com.erenkirkil.printly.util.BluetoothPermissionsHandler
 import com.erenkirkil.printly.util.LocationServices
 import com.erenkirkil.printly.util.PermissionChecker
 import com.erenkirkil.printly.util.WireCodes
@@ -42,6 +44,7 @@ class PrintlyPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
     private lateinit var scanResultsHandler: ScanResultsStreamHandler
     private lateinit var connectionEventsHandler: ConnectionEventsStreamHandler
     private lateinit var connectionCoordinator: ConnectionCoordinator
+    private lateinit var permissionsHandler: BluetoothPermissionsHandler
 
     private var activity: Activity? = null
 
@@ -52,6 +55,7 @@ class PrintlyPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         scanResultsHandler = ScanResultsStreamHandler(appContext)
         connectionEventsHandler = ConnectionEventsStreamHandler()
         connectionCoordinator = ConnectionCoordinator(appContext, connectionEventsHandler)
+        permissionsHandler = BluetoothPermissionsHandler(appContext)
         // Skip Classic inquiry while a link is open — inquiry can stall/drop it.
         scanResultsHandler.isConnectionActive = connectionCoordinator::hasActiveConnections
 
@@ -82,29 +86,33 @@ class PrintlyPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
         scanResultsHandler.detach()
         connectionEventsHandler.detach()
         connectionCoordinator.detach()
+        permissionsHandler.detach()
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activity = binding.activity
+        permissionsHandler.attach(binding)
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
         activity = null
+        permissionsHandler.detachForConfigChanges()
     }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
         activity = binding.activity
+        permissionsHandler.attach(binding)
     }
 
     override fun onDetachedFromActivity() {
         activity = null
+        permissionsHandler.detach()
     }
 
     override fun onMethodCall(call: MethodCall, result: Result) {
         when (call.method) {
             WireCodes.Methods.GET_PLATFORM_VERSION ->
                 result.success("Android ${Build.VERSION.RELEASE}")
-            WireCodes.Methods.GET_ANDROID_SDK_INT -> result.success(Build.VERSION.SDK_INT)
             WireCodes.Methods.OPEN_BLUETOOTH_SETTINGS -> result.success(openBluetoothSettings())
             WireCodes.Methods.REQUEST_ENABLE_BLUETOOTH -> handleRequestEnableBluetooth(result)
             WireCodes.Methods.START_SCAN -> handleStartScan(call, result)
@@ -121,6 +129,12 @@ class PrintlyPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
                 result.success(LocationServices.isRequired())
             WireCodes.Methods.OPEN_LOCATION_SETTINGS ->
                 result.success(openLocationSettings())
+            WireCodes.Methods.CHECK_PERMISSIONS ->
+                result.success(permissionsHandler.check())
+            WireCodes.Methods.REQUEST_PERMISSIONS ->
+                permissionsHandler.request(result)
+            WireCodes.Methods.OPEN_APP_SETTINGS ->
+                result.success(openAppSettings())
             else -> result.notImplemented()
         }
     }
@@ -266,6 +280,20 @@ class PrintlyPlugin : FlutterPlugin, ActivityAware, MethodCallHandler {
     private fun openLocationSettings(): Boolean {
         val launcher: Context = activity ?: appContext
         val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).apply {
+            if (launcher !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            launcher.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openAppSettings(): Boolean {
+        val launcher: Context = activity ?: appContext
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", appContext.packageName, null)
             if (launcher !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return try {

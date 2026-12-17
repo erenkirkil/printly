@@ -1,10 +1,9 @@
 import 'dart:async';
 
-import 'package:rxdart/rxdart.dart';
-
 import '../core/connection_type.dart';
 import '../core/printly_device.dart';
 import 'scan_controller.dart';
+import 'value_stream_subject.dart';
 
 /// Screen-scoped scanning handle. Obtain one from
 /// `Printly.instance.newScanSession()` — never constructed directly.
@@ -12,7 +11,7 @@ import 'scan_controller.dart';
 /// ## Why this exists (three field bugs)
 ///
 /// [ScanController.devicesStream] and [ScanController.isScanningStream] are
-/// process-lifetime [BehaviorSubject]s: correct for a singleton that outlives
+/// process-lifetime [ValueStreamSubject]s: correct for a singleton that outlives
 /// any one screen, but they replay their last value to every *new*
 /// subscriber — including a screen that just mounted and has never scanned
 /// anything itself. Three separate consumer bugs traced back to exactly that
@@ -74,11 +73,10 @@ class PrintlyScanSession {
   final ScanSessionRegistry _registry;
   final Duration Function() _resolveDefaultTimeout;
 
-  final BehaviorSubject<List<PrintlyDevice>> _devicesSubject =
-      BehaviorSubject<List<PrintlyDevice>>.seeded(const <PrintlyDevice>[]);
-  final BehaviorSubject<bool> _isScanningSubject = BehaviorSubject<bool>.seeded(
-    false,
-  );
+  final ValueStreamSubject<List<PrintlyDevice>> _devicesSubject =
+      ValueStreamSubject<List<PrintlyDevice>>.seeded(const <PrintlyDevice>[]);
+  final ValueStreamSubject<bool> _isScanningSubject =
+      ValueStreamSubject<bool>.seeded(false);
 
   StreamSubscription<List<PrintlyDevice>>? _devicesSub;
   StreamSubscription<bool>? _isScanningSub;

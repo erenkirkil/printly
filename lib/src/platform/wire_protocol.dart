@@ -25,9 +25,6 @@ abstract final class WireProtocol {
   /// Returns the native OS version string.
   static const String mGetPlatformVersion = 'getPlatformVersion';
 
-  /// Android only: returns `Build.VERSION.SDK_INT`.
-  static const String mGetAndroidSdkInt = 'getAndroidSdkInt';
-
   /// Opens the system Bluetooth settings (Android) or app settings (iOS).
   static const String mOpenBluetoothSettings = 'openBluetoothSettings';
 
@@ -67,6 +64,18 @@ abstract final class WireProtocol {
 
   /// Opens the system location settings page (Android only).
   static const String mOpenLocationSettings = 'openLocationSettings';
+
+  /// Returns the current aggregate [PrintlyPermissionStatus] wire code without
+  /// triggering a system permission dialog on either Android or iOS.
+  static const String mCheckPermissions = 'checkPermissions';
+
+  /// Requests the platform-required Bluetooth runtime permissions and returns
+  /// the resulting aggregate [PrintlyPermissionStatus] wire code.
+  static const String mRequestPermissions = 'requestPermissions';
+
+  /// Opens this application's system settings page so the user can review or
+  /// change granted permissions.
+  static const String mOpenAppSettings = 'openAppSettings';
 
   // Payload keys ---------------------------------------------------------
 
